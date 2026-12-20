@@ -114,6 +114,48 @@ public sealed class OverlayAlertTests
     }
 
     [Fact]
+    public void Alert_and_goal_sounds_carry_their_trim_and_legacy_sounds_still_play_whole()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var audio = new List<string>();
+        using var sub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+        var trim = new SoundTrim { StartSeconds = 1.25, EndSeconds = 2.5 };
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null) with { Trim = trim });
+        fx.Events.ShowAlert(Show(popup: false, sound: Sound, picture: null));
+        fx.Studio.Update(StudioAreas.Goals, s => s.Goals.Add(new Goal { Id = "goal", CelebrationSoundMediaId = Sound, CelebrationSoundTrim = trim }));
+        fx.Events.Celebrate("goal");
+
+        var messages = Of(audio, "sound");
+        Assert.Equal(3, messages.Count);
+        Assert.Equal(1.25, Json(messages[0]).GetProperty("trim").GetProperty("startSeconds").GetDouble());
+        Assert.Equal(2.5, Json(messages[0]).GetProperty("trim").GetProperty("endSeconds").GetDouble());
+        Assert.Equal(JsonValueKind.Null, Json(messages[1]).GetProperty("trim").ValueKind);
+        Assert.Equal(2.5, Json(messages[2]).GetProperty("trim").GetProperty("endSeconds").GetDouble());
+    }
+
+    [Fact]
+    public async Task Timer_end_sends_the_trim_of_its_selected_sound()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = false);
+        var audio = new List<string>();
+        using var sub = fx.Feed.SubscribePreviewAudio(m => { lock (audio) audio.Add(m); return ValueTask.CompletedTask; });
+        fx.Studio.Update(StudioAreas.Timers, s => s.Timers.Add(new StreamTimer
+        {
+            Id = "timer", Kind = TimerKind.Countdown, DurationMs = 1000, State = TimerRunState.Running,
+            RunningSince = fx.Time.GetUtcNow(), EndSoundMediaId = Sound, EndSoundTrim = new SoundTrim { StartSeconds = 2 },
+        }));
+        await fx.Hub.WhenIdleAsync();
+        fx.Time.Advance(TimeSpan.FromSeconds(2));
+        await fx.Hub.WhenIdleAsync();
+        await UntilAsync(() => Of(audio, "sound").Count == 1);
+        var trim = Json(Of(audio, "sound").Single()).GetProperty("trim");
+        Assert.Equal(2, trim.GetProperty("startSeconds").GetDouble());
+        Assert.Equal(JsonValueKind.Null, trim.GetProperty("endSeconds").ValueKind);
+    }
+
+    [Fact]
     public async Task Reward_sound_requires_one_stream_overlay_and_its_own_completion()
     {
         using var fx = new OverlayFixture();
@@ -127,7 +169,7 @@ public sealed class OverlayAlertTests
         using var socket = await client.ConnectAsync(new Uri("ws://127.0.0.1/overlay/ws?token=" + fx.Token), CancellationToken.None);
         await Send(socket, """{"type":"hello","obs":true}""");
         await UntilAsync(() => fx.Hub.ObsClientCount == 1);
-        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None);
+        var playing = fx.Hub.PlayAsync(Id, Sound, 0.5, CancellationToken.None, null, new SoundTrim { StartSeconds = 1, EndSeconds = 2 });
         var buffer = new byte[16384];
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         JsonElement sound;
@@ -139,6 +181,8 @@ public sealed class OverlayAlertTests
         while (sound.GetProperty("type").GetString() != "sound");
         Assert.Equal(Id, sound.GetProperty("playId").GetString());
         Assert.True(sound.GetProperty("confirm").GetBoolean());
+        Assert.Equal(1, sound.GetProperty("trim").GetProperty("startSeconds").GetDouble());
+        Assert.Equal(2, sound.GetProperty("trim").GetProperty("endSeconds").GetDouble());
         await Send(socket, """{"type":"soundFinished","id":"wrong","success":true}""");
         Assert.False(playing.IsCompleted);
         await Send(socket, """{"type":"soundFinished","id":"abc123def456","success":true}""");

@@ -109,6 +109,104 @@ public sealed class CloudSyncServiceTests : IDisposable
         Assert.Equal("Renamed primary.mp3", Assert.Single(_rig.Api.Assets).Name);
     }
 
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("wav")]
+    public async Task Identical_audio_with_distinct_media_ids_uses_one_name_and_reconciles_every_entry(string format)
+    {
+        var aliasId = $"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.{format}";
+        var firstId = $"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.{format}";
+        var bytes = CloudSampleFiles.Named(format);
+        var alias = _rig.Write(_rig.Paths.MediaDir, aliasId, bytes);
+        var first = _rig.Write(_rig.Paths.MediaDir, firstId, bytes);
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "first", MediaId = firstId, Name = "Primary" });
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "alias", MediaId = aliasId, Name = "Alias" });
+        });
+
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        var asset = Assert.Single(_rig.Api.Assets);
+        Assert.Equal("Primary.mp3", asset.Name);
+        Assert.Equal(2, _rig.Api.Requests.Count);
+        Assert.All(_rig.Api.Requests, request => Assert.Equal("Primary.mp3", request.Name));
+        Assert.Equal(asset.AssetId, _rig.Journal.Find(first)!.AssetId);
+        Assert.Equal(asset.AssetId, _rig.Journal.Find(alias)!.AssetId);
+        Assert.All(_rig.Journal.Entries(), entry => Assert.Equal(("Primary.mp3", "first"), (entry.Name, entry.SoundId)));
+        Assert.Single(_rig.Transport.Commits);
+
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var sounds = state.Soundboards[0].Sounds;
+            (sounds[0], sounds[1]) = (sounds[1], sounds[0]);
+            sounds[0].Rename("Changed alias");
+        });
+        _rig.Restart();
+        Assert.Contains("shares a file", await _rig.Service.RenameSoundAsync(aliasId, "Changed alias"));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal(2, _rig.Api.Requests.Count);
+        Assert.Equal("Primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[1].Rename("New primary"));
+        Assert.Null(await _rig.Service.RenameSoundAsync(firstId, "New primary"));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Equal("New primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.All(_rig.Journal.Entries(), entry => Assert.Equal(("New primary.mp3", "first"), (entry.Name, entry.SoundId)));
+        Assert.Equal(3, _rig.Api.Requests.Count);
+        Assert.Single(_rig.Transport.Commits);
+    }
+
+    [Fact]
+    public async Task An_unnamed_identical_file_does_not_overwrite_the_referenced_sounds_cloud_name()
+    {
+        var id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.mp3";
+        var bytes = CloudSampleFiles.Mp3();
+        var unnamed = _rig.Write(_rig.Paths.MediaDir, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3", bytes);
+        var named = _rig.Write(_rig.Paths.MediaDir, id, bytes);
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Primary" }));
+
+        await _rig.Service.SendAsync(CancellationToken.None);
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Equal("Primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal(2, _rig.Api.Requests.Count);
+        Assert.All(_rig.Api.Requests, request => Assert.Equal("Primary.mp3", request.Name));
+        Assert.Equal(_rig.Journal.Find(named)!.AssetId, _rig.Journal.Find(unnamed)!.AssetId);
+        Assert.All(_rig.Journal.Entries(), entry => Assert.Equal("Primary.mp3", entry.Name));
+    }
+
+    [Fact]
+    public async Task Different_sources_with_the_same_converted_cloud_asset_reconcile_to_the_first_sound()
+    {
+        var firstId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var secondId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.wav";
+        var first = _rig.Write(_rig.Paths.MediaDir, firstId, CloudSampleFiles.Wav(1));
+        var second = _rig.Write(_rig.Paths.MediaDir, secondId, CloudSampleFiles.Wav(2));
+        _rig.Converter.OutputBytes = CloudSampleFiles.Mp3();
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "first", MediaId = firstId, Name = "Primary" });
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "second", MediaId = secondId, Name = "Second" });
+        });
+
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Equal("Primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal(new[] { "Primary.mp3", "Second.mp3", "Primary.mp3" }, _rig.Api.Requests.Select(r => r.Name));
+        Assert.Equal(_rig.Journal.Find(first)!.AssetId, _rig.Journal.Find(second)!.AssetId);
+        Assert.All(_rig.Journal.Entries(), entry => Assert.Equal(("Primary.mp3", "first"), (entry.Name, entry.SoundId)));
+        Assert.Single(_rig.Transport.Commits);
+
+        _rig.Restart();
+        Assert.Contains("shares a file", await _rig.Service.RenameSoundAsync(secondId, "Second"));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal(3, _rig.Api.Requests.Count);
+        Assert.Equal("Primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+    }
+
     [Fact]
     public async Task A_stale_or_overlapping_rename_reconciles_to_the_current_canonical_name()
     {

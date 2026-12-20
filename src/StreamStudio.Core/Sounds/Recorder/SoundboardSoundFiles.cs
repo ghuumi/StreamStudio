@@ -1,6 +1,7 @@
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.Sounds.Recorder;
 
@@ -8,7 +9,7 @@ namespace StreamStudio.Core.Sounds.Recorder;
 public sealed record SoundboardSoundFile(string Name, string Path);
 
 /// <summary>The readable sounds found on the current soundboards, plus any sound buttons whose files could not be used.</summary>
-public sealed record SoundboardSoundSnapshot(IReadOnlyList<SoundboardSoundFile> Files, int Found, int Unreadable);
+public sealed record SoundboardSoundSnapshot(IReadOnlyList<SoundboardSoundFile> Files, int Found, int Unreadable, string? TemporaryDirectory = null);
 
 /// <summary>
 /// Resolves soundboard media ids without ever changing the soundboards or following a path supplied by saved state.
@@ -18,13 +19,14 @@ public static class SoundboardSoundFiles
     private const string FallbackName = "Soundboard sound";
     private const int AudioIdLength = RecordingFiles.IdLength + 1 + 3;
 
-    public static SoundboardSoundSnapshot Read(StudioState? state, string mediaDirectory)
+    public static SoundboardSoundSnapshot Read(StudioState? state, string mediaDirectory, string? temporaryDirectory = null, string? ffmpeg = null)
     {
         ArgumentNullException.ThrowIfNull(mediaDirectory);
 
         var files = new List<SoundboardSoundFile>();
         var found = 0;
         var unreadable = 0;
+        string? ownedDirectory = null;
         foreach (var soundboard in state?.Soundboards ?? [])
         {
             foreach (var sound in soundboard?.Sounds ?? [])
@@ -37,11 +39,36 @@ public static class SoundboardSoundFiles
                     continue;
                 }
 
+                var trim = sound.Trim?.Normalized();
+                if (trim is not null)
+                {
+                    if (temporaryDirectory is null && ownedDirectory is null)
+                        ownedDirectory = Path.Combine(Path.GetTempPath(), "streamstudio-sound-trims-" + Guid.NewGuid().ToString("N"));
+                    path = SoundTrimRenderer.Render(path, trim, temporaryDirectory ?? ownedDirectory!, ffmpeg ?? FindFfmpeg(AppPaths.FromEnvironment().ToolsDir));
+                    if (path is null)
+                    {
+                        unreadable++;
+                        continue;
+                    }
+                }
                 files.Add(new SoundboardSoundFile(NameFor(sound), path));
             }
         }
 
-        return new SoundboardSoundSnapshot(files, found, unreadable);
+        if (ownedDirectory is not null && !Directory.Exists(ownedDirectory)) ownedDirectory = null;
+        return new SoundboardSoundSnapshot(files, found, unreadable, ownedDirectory);
+    }
+
+    public static string? FindFfmpeg(string toolsDirectory)
+    {
+        var known = ToolManifest.CreateDefault().Packages.Where(p => p.Id == "ffmpeg")
+            .Select(p => Path.Combine(toolsDirectory, p.Id, p.Version, "ffmpeg.exe"))
+            .FirstOrDefault(File.Exists);
+        if (known is not null) return known;
+        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Path.Combine(p, "ffmpeg.exe"))
+            .FirstOrDefault(File.Exists);
     }
 
     private static string NameFor(SoundItem sound)

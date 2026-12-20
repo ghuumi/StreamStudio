@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tools;
+using StreamStudio.Core.Common;
 
 namespace StreamStudio.Core.Sounds.Recorder;
 
@@ -31,8 +33,9 @@ public sealed class SoundboardImporter : ISoundboardImporter
     private readonly AppPaths _paths;
     private readonly IRecordingLibrary _library;
     private readonly ILogger<SoundboardImporter> _logger;
+    private readonly IToolLocator? _tools;
 
-    public SoundboardImporter(IStudioStateProvider studio, AppPaths paths, IRecordingLibrary library, ILogger<SoundboardImporter> logger)
+    public SoundboardImporter(IStudioStateProvider studio, AppPaths paths, IRecordingLibrary library, ILogger<SoundboardImporter> logger, IToolLocator? tools = null)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(paths);
@@ -42,13 +45,15 @@ public sealed class SoundboardImporter : ISoundboardImporter
         _paths = paths;
         _library = library;
         _logger = logger;
+        _tools = tools;
     }
 
     public async Task<ImportOutcome> ImportAsync()
     {
+        var temporary = Path.Combine(_paths.RecordingTempDir, "soundboard-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var (candidates, found, unreadable) = await Task.Run(Gather).ConfigureAwait(false);
+            var (candidates, found, unreadable) = await Task.Run(() => Gather(temporary)).ConfigureAwait(false);
             var outcome = candidates.Count > 0
                 ? await _library.ImportFilesAsync(candidates).ConfigureAwait(false)
                 : new ImportOutcome(0, 0, 0, 0);
@@ -63,11 +68,16 @@ public sealed class SoundboardImporter : ISoundboardImporter
             _logger.LogWarning("Bringing in the soundboard sounds hit a problem it didn't expect ({Problem}).", RecordingFiles.Describe(ex));
             return ImportOutcome.Failed(RecordingFiles.ProblemFor(ex));
         }
+        finally
+        {
+            if (Directory.Exists(temporary)) SafeFile.TryDeleteFolder(temporary, recursive: true);
+        }
     }
 
-    private (List<ImportCandidate> Candidates, int Found, int Unreadable) Gather()
+    private (List<ImportCandidate> Candidates, int Found, int Unreadable) Gather(string temporary)
     {
-        var snapshot = SoundboardSoundFiles.Read(_studio.Current, _paths.MediaDir);
+        var snapshot = SoundboardSoundFiles.Read(_studio.Current, _paths.MediaDir, temporary,
+            _tools?.FfmpegPath ?? SoundboardSoundFiles.FindFfmpeg(_paths.ToolsDir));
         return (snapshot.Files.Select(file => new ImportCandidate(file.Path, file.Name)).ToList(), snapshot.Found, snapshot.Unreadable);
     }
 }

@@ -64,6 +64,9 @@ internal sealed partial class OverlayHub
     }
 
     public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
+        => await PlayAsync(id, mediaId, volume, cancellationToken, started, null).ConfigureAwait(false);
+
+    public async Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started, SoundTrim? trim)
     {
         if (!_stateProvider.Current.SoundsOnStream || !MediaIds.IsValid(mediaId) || FileIsMissing(mediaId)) return false;
         var client = _clients.Values.Where(static client => client.Obs == true).MinBy(static client => client.Order);
@@ -74,7 +77,7 @@ internal sealed partial class OverlayHub
         try
         {
             if (!_clients.TryGetValue(client.Id, out var current) || !ReferenceEquals(current, client)) return false;
-            var sent = client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true }));
+            var sent = client.TrySend(Serialize(new { type = "sound", playId = id, soundId = "reward", mediaId, volume = Clamp01(volume), confirm = true, trim }));
             if (!sent) return false;
             started?.Invoke();
             return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);

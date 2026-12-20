@@ -172,6 +172,23 @@ public sealed class CloudSyncJournal
         }
     }
 
+    /// <summary>Every sent copy of a shared asset reports the same cloud name; a refusal stays a refusal.</summary>
+    public void ReconcileAsset(string assetId, string name, string? soundId)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+            foreach (var (key, entry) in _files)
+            {
+                if (entry.AssetId != assetId || entry.State != CloudSyncState.Sent
+                    || entry.Name == name && (soundId is null || entry.SoundId == soundId)) continue;
+                _files[key] = entry with { Name = name, SoundId = soundId ?? entry.SoundId };
+                changed = true;
+            }
+            if (changed) Save();
+        }
+    }
+
     public void SetRequestedName(string path, string name, string? soundName)
     {
         lock (_gate)

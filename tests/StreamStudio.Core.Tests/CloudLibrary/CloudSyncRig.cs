@@ -314,6 +314,8 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
 
     public byte[]? LastOutputBytes { get; private set; }
 
+    public byte[]? OutputBytes { get; set; }
+
     /// <summary>Runs while a file is being converted, before its copy is made.</summary>
     public Func<Task>? OnConvert { get; set; }
 
@@ -337,7 +339,7 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
 
         Directory.CreateDirectory(paths.CloudConvertDir);
         LastOutput = Path.Combine(paths.CloudConvertDir, Guid.NewGuid().ToString("N") + extension);
-        LastOutputBytes = [.. start, .. fingerprint];
+        LastOutputBytes = OutputBytes ?? [.. start, .. fingerprint];
         await File.WriteAllBytesAsync(LastOutput, LastOutputBytes, cancellationToken);
         return LastOutput;
     }

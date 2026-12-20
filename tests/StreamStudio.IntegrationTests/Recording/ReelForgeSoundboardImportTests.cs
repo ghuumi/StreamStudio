@@ -4,6 +4,7 @@ using System.Text.Json;
 using StreamStudio.App.Recording;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Audio;
 
 namespace StreamStudio.IntegrationTests.Recording;
 
@@ -80,6 +81,42 @@ public sealed class ReelForgeSoundboardImportTests : IDisposable
         Assert.Equal("Raid horn", sound.Name);
         Assert.Equal(Path.GetFullPath(path), sound.Path);
         Assert.Equal([9, 10, 11], File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Stream_Studio_trimmed_copies_are_distinct_from_the_original_and_each_other()
+    {
+        var media = Path.Combine(_root, "media");
+        Directory.CreateDirectory(media);
+        var id = MediaIds.New(".wav");
+        var path = Path.Combine(media, id);
+        File.WriteAllBytes(path, WavFile.Render(new float[48000 * 2 * 2], 0, 48000 * 2));
+        var state = new StudioState { Soundboards = [new Soundboard { Sounds =
+        [
+            new SoundItem { Name = "Whole", MediaId = id },
+            new SoundItem { Name = "Part", MediaId = id, Trim = new SoundTrim { StartSeconds = 0.5, EndSeconds = 1 } },
+            new SoundItem { Name = "Later", MediaId = id, Trim = new SoundTrim { StartSeconds = 1, EndSeconds = 1.5 } },
+        ] }] };
+        var output = Path.Combine(_root, "trimmed");
+
+        var batch = ReelForgeSoundboardImport.FromStreamStudio(state, media, output);
+
+        Assert.Equal(0, batch.Skipped);
+        Assert.Equal(3, batch.Sounds.Count);
+        Assert.Equal(path, batch.Sounds[0].Path);
+        Assert.NotEqual(path, batch.Sounds[1].Path);
+        Assert.NotEqual(batch.Sounds[1].Path, batch.Sounds[2].Path);
+        Assert.Equal(500, WavDuration(batch.Sounds[1].Path));
+        Assert.Equal(500, WavDuration(batch.Sounds[2].Path));
+        Assert.Equal(2000, WavDuration(path));
+        Assert.Equal(output, batch.TemporaryDirectory);
+    }
+
+    private static int WavDuration(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        Assert.True(WavFile.TryGetDuration(bytes, bytes.Length, out var duration));
+        return duration;
     }
 
     [Fact]

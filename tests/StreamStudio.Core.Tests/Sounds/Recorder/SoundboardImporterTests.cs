@@ -141,6 +141,35 @@ public sealed class SoundboardImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task Trimmed_sounds_export_only_the_selection_and_keep_the_original_for_editing()
+    {
+        var bytes = TestSounds.Wav(2, 440);
+        var media = PlaceMedia(".wav", bytes);
+        var sound = Sound(media, "Trimmed");
+        sound.Trim = new SoundTrim { StartSeconds = 0.5, EndSeconds = 1.25 };
+        var state = Board(sound);
+        var snapshot = SoundboardSoundFiles.Read(state, _rig.Paths.MediaDir);
+        try
+        {
+            var file = Assert.Single(snapshot.Files);
+            Assert.NotEqual(MediaFile(media), file.Path);
+            Assert.True(StreamStudio.Core.Audio.WavFile.TryGetDuration(File.ReadAllBytes(file.Path), new FileInfo(file.Path).Length, out var duration));
+            Assert.Equal(750, duration);
+            Assert.Equal(bytes, File.ReadAllBytes(MediaFile(media)));
+        }
+        finally
+        {
+            if (snapshot.TemporaryDirectory is not null) Directory.Delete(snapshot.TemporaryDirectory, recursive: true);
+        }
+
+        var outcome = await Importer(new FakeStudio(state)).ImportAsync();
+        Assert.Equal(new ImportOutcome(1, 1, 0, 0), outcome);
+        Assert.Equal(750, Assert.Single(_rig.Library.List()).DurationMs);
+        Assert.Equal(bytes, File.ReadAllBytes(MediaFile(media)));
+        Assert.Equal(new ImportOutcome(1, 0, 1, 0), await Importer(new FakeStudio(state)).ImportAsync());
+    }
+
+    [Fact]
     public async Task Sounds_already_brought_in_are_still_recognised_after_the_app_is_opened_again()
     {
         var horn = PlaceMedia(".mp3", TestSounds.Mp3("horn"));

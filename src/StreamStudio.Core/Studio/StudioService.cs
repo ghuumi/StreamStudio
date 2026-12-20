@@ -105,6 +105,8 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
             NormalizeBox(goal.Box);
             if (goal.Target <= 0) goal.Target = 100;
             goal.Current = Math.Max(0, goal.Current);
+            goal.CelebrationSoundTrim = goal.CelebrationSoundMediaId is null ? null : goal.CelebrationSoundTrim?.Normalized();
+            if (goal.CelebrationSoundMediaId is null) goal.CelebrationSoundId = null;
         }
 
         foreach (var timer in state.Timers)
@@ -114,6 +116,8 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
             NormalizeBox(timer.Box);
             timer.ElapsedMsBeforeRun = Math.Max(0, timer.ElapsedMsBeforeRun);
             timer.DurationMs = Math.Max(0, timer.DurationMs);
+            timer.EndSoundTrim = timer.EndSoundMediaId is null ? null : timer.EndSoundTrim?.Normalized();
+            if (timer.EndSoundMediaId is null) timer.EndSoundId = null;
         }
 
         foreach (var social in state.Socials)
@@ -193,6 +197,8 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
         foreach (var reward in alerts.SoundRewards.Where(static reward => reward is not null))
         {
             reward.SoundMediaId = reward.SoundMediaId is not null && MediaIds.KindOf(reward.SoundMediaId) == MediaKind.Audio ? reward.SoundMediaId : null;
+            reward.SoundTrim = reward.SoundMediaId is null ? null : reward.SoundTrim?.Normalized();
+            if (reward.SoundMediaId is null) reward.SoundId = null;
             reward.SoundName = reward.SoundMediaId is not null && AlertText.Clean(reward.SoundName, MaxSoundNameLength) is { Length: > 0 } soundName ? soundName : null;
             reward.Volume = Clamp01(reward.Volume);
         }
@@ -207,6 +213,8 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
             rule.Minimum = Math.Clamp(rule.Minimum, 0, MaxAlertMinimum);
             rule.Text = AlertText.Clean(rule.Text, AlertText.MaxTemplateLength) is { Length: > 0 } text ? text : info.DefaultText;
             rule.SoundMediaId = MediaIds.IsValid(rule.SoundMediaId) ? rule.SoundMediaId : null;
+            rule.SoundTrim = rule.SoundMediaId is null ? null : rule.SoundTrim?.Normalized();
+            if (rule.SoundMediaId is null) rule.SoundId = null;
             rule.SoundName = rule.SoundMediaId is not null && AlertText.Clean(rule.SoundName, MaxSoundNameLength) is { Length: > 0 } name ? name : null;
             rule.ImageMediaId = MediaIds.IsValid(rule.ImageMediaId) ? rule.ImageMediaId : null;
             if (rule.ImageKind == MediaKind.Audio || !Enum.IsDefined(rule.ImageKind)) rule.ImageKind = MediaKind.Image;

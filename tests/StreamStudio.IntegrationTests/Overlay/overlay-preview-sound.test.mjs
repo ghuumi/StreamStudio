@@ -33,6 +33,19 @@ test('boosted app previews enable anonymous CORS before assigning the virtual ho
   stopPreviewSounds();
 });
 
+test('app sound and editor previews share the selected boundaries', () => {
+  played.length = 0;
+  const trim = { startSeconds: 2, endSeconds: 4 };
+  playPreviewSound({ type: 'sound', mediaId: 'sound', playId: 'trimmed', trim }, '/m/');
+  assert.equal(played[0].src, '/m/sound');
+  assert.equal(played[0].currentTime, 2);
+  const target = { invokeMethodAsync: () => Promise.resolve() };
+  globalThis.StreamStudioSound.previewEditor(4, '/editor.wav', 1, trim, target);
+  assert.equal(played[1].src, '/editor.wav');
+  assert.equal(played[1].currentTime, 2);
+  stopPreviewSounds();
+});
+
 test('stop all and a skipped alert silence only what they should', () => {
   played.length = 0;
   playPreviewSound({ type: 'sound', mediaId: 'one', playId: 'a' }, '/m/');

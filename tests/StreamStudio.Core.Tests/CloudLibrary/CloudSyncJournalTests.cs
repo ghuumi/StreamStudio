@@ -134,6 +134,32 @@ public sealed class CloudSyncJournalTests : IDisposable
     }
 
     [Fact]
+    public void Reconciling_a_shared_asset_updates_only_sent_entries_and_survives_a_restart()
+    {
+        var first = Write("first.mp3");
+        var second = Write("second.mp3");
+        var rejected = Write("rejected.mp3");
+        var sending = Write("sending.mp3");
+        var other = Write("other.mp3");
+        _journal.Set(Entry(first, CloudSyncState.Sent, AssetA) with { Name = "First.mp3", SoundId = "first" });
+        _journal.Set(Entry(second, CloudSyncState.Sent, AssetA) with { Name = "Second.mp3", SoundId = "second" });
+        _journal.Set(Entry(rejected, CloudSyncState.KeptHere) with { SoundId = "rejected" });
+        _journal.Set(Entry(sending, CloudSyncState.Sending, AssetA) with { SoundId = "sending" });
+        _journal.Set(Entry(other, CloudSyncState.Sent, AssetB) with { Name = "Other.mp3", SoundId = "other" });
+
+        _journal.ReconcileAsset(AssetA, "Canonical.mp3", "first");
+
+        foreach (var journal in new[] { _journal, Open() })
+        {
+            Assert.Equal(("Canonical.mp3", "first"), (journal.Find(first)!.Name, journal.Find(first)!.SoundId));
+            Assert.Equal(("Canonical.mp3", "first"), (journal.Find(second)!.Name, journal.Find(second)!.SoundId));
+            Assert.Equal((CloudSyncState.KeptHere, "rejected"), (journal.Find(rejected)!.State, journal.Find(rejected)!.SoundId));
+            Assert.Equal((CloudSyncState.Sending, "sending"), (journal.Find(sending)!.State, journal.Find(sending)!.SoundId));
+            Assert.Equal(("Other.mp3", "other"), (journal.Find(other)!.Name, journal.Find(other)!.SoundId));
+        }
+    }
+
+    [Fact]
     public void A_library_file_is_here_when_it_was_sent_or_brought_back_but_not_while_it_is_still_going_up()
     {
         _journal.Set(Entry(Write("sent.mp4"), CloudSyncState.Sent, AssetA));

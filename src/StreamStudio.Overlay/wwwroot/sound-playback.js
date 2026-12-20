@@ -42,7 +42,8 @@
     if (url !== undefined && url !== null) { audio.src = url; }
     var range = bounds(trim);
     var level = Math.min(2, Math.max(0, number(volume, 1)));
-    var source, gain, limiter, timer, finished = false, ready = false;
+    var baseVolume = level > 1 ? 1 : level, gainLevel = level > 1 ? level : 1;
+    var ac, source, gain, limiter, timer, finished = false, ready = false, started = false, duration = Infinity;
     var handle = { audio: audio, stop: stop };
 
     function finish(ok, notify) {
@@ -51,37 +52,103 @@
       if (timer !== undefined) { clearInterval(timer); }
       try { audio.pause(); } catch (_) { }
       if (source) { try { source.disconnect(); } catch (_) { } }
-      if (gain) { gain.disconnect(); }
-      if (limiter) { limiter.disconnect(); }
+      if (gain) { try { gain.disconnect(); } catch (_) { } }
+      if (limiter) { try { limiter.disconnect(); } catch (_) { } }
       if (notify === false) { return; }
       if (ok) { if (onEnd) { onEnd(); } } else if (onError) { onError(); }
     }
 
     function stop(notify) { finish(false, notify !== true ? false : true); }
 
+    function selectedEnd() {
+      return range.end === null ? duration : Math.min(range.end, duration);
+    }
+
+    function fadeLength() {
+      return Math.min(.004, (selectedEnd() - range.start) / 2);
+    }
+
+    function envelope(position) {
+      var fade = fadeLength(), end = selectedEnd();
+      if (fade <= 0 || position < range.start || position >= end) { return 0; }
+      return Math.min(1, (position - range.start) / fade, (end - position) / fade);
+    }
+
+    function syncEnvelope() {
+      if (!started || finished) { return; }
+      var position = number(audio.currentTime, range.start), end = selectedEnd(), fade = fadeLength();
+      var rate = number(audio.playbackRate, 1);
+      if (rate <= 0) { rate = 1; }
+      if (!gain) { audio.volume = baseVolume * envelope(position); return; }
+
+      // AudioParam ramps are on the audio clock, not the much coarser media timeupdate/polling clock.
+      var now = number(ac.currentTime, 0), param = gain.gain;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(gainLevel * envelope(position), now);
+      if (position < range.start) {
+        param.setValueAtTime(0, now + (range.start - position) / rate);
+        param.linearRampToValueAtTime(gainLevel, now + (range.start + fade - position) / rate);
+      } else if (position < range.start + fade) {
+        param.linearRampToValueAtTime(gainLevel, now + (range.start + fade - position) / rate);
+      }
+      if (Number.isFinite(end) && position < end) {
+        if (position < end - fade) { param.setValueAtTime(gainLevel, now + (end - fade - position) / rate); }
+        param.linearRampToValueAtTime(0, now + (end - position) / rate);
+      }
+    }
+
     function checkEnd() {
-      if (!ready || range.end === null || finished) { return; }
-      if (audio.currentTime >= range.end) { finish(true); }
+      if (!ready || finished) { return; }
+      if (!gain) { syncEnvelope(); }
+      if (range.end !== null && audio.currentTime >= range.end) { finish(true); }
+    }
+
+    function startTimer() {
+      if (timer !== undefined || !ready || finished) { return; }
+      if ((!gain && started) || (range.end !== null && range.end < duration)) {
+        timer = setInterval(checkEnd, gain ? 20 : 4);
+      }
     }
 
     function setStart() {
       if (ready || finished) { return; }
       ready = true;
-      var length = Number.isFinite(audio.duration) ? audio.duration : Infinity;
-      if (range.start >= length || range.end !== null && range.end <= range.start) { finish(true); return; }
+      duration = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+      if (range.start >= duration || range.end !== null && range.end <= range.start) { finish(true); return; }
       try { if (range.start > 0) { audio.currentTime = range.start; } } catch (_) { }
-      if (range.end !== null && range.end < length) { timer = setInterval(checkEnd, 20); }
+      startTimer();
+      if (!gain) { started = true; syncEnvelope(); startTimer(); }
+      else if (started) { syncEnvelope(); }
+    }
+
+    function playing() {
+      if (finished) { return; }
+      started = true;
+      syncEnvelope();
+      startTimer();
+    }
+
+    function updateDuration() {
+      if (!ready || finished) { return; }
+      var next = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+      if (next === duration) { return; }
+      duration = next;
+      if (range.start >= duration) { finish(true); return; }
+      if (started) { syncEnvelope(); }
+      startTimer();
     }
 
     audio.preload = 'auto';
-    audio.volume = level > 1 ? 1 : level;
-    if (level > 1) {
-      try {
-        var ac = audioContext();
-        if (ac) {
-          source = ac.createMediaElementSource(audio);
-          gain = ac.createGain();
-          gain.gain.value = level;
+    audio.volume = baseVolume;
+    try {
+      ac = audioContext();
+      // Ordinary media can autoplay where Web Audio is still suspended (for example in OBS).
+      if (ac && (level > 1 || !ac.state || ac.state === 'running')) {
+        source = ac.createMediaElementSource(audio);
+        gain = ac.createGain();
+        gain.gain.value = gainLevel;
+        if (gain.gain.setValueAtTime) { gain.gain.setValueAtTime(0, number(ac.currentTime, 0)); }
+        if (level > 1) {
           limiter = ac.createDynamicsCompressor();
           limiter.threshold.value = -1;
           limiter.knee.value = 0;
@@ -89,24 +156,32 @@
           limiter.attack.value = 0.001;
           limiter.release.value = 0.1;
           source.connect(gain); gain.connect(limiter); limiter.connect(ac.destination);
-          if (ac.state === 'suspended') { var resume = ac.resume(); if (resume && resume.catch) { resume.catch(function () { }); } }
+        } else {
+          source.connect(gain); gain.connect(ac.destination);
         }
-      } catch (_) {
-        if (source) { try { source.disconnect(); } catch (_) { } }
-        if (gain) { gain.disconnect(); }
-        if (limiter) { limiter.disconnect(); }
-        source = gain = limiter = null;
+        if (ac.state === 'suspended') { var resume = ac.resume(); if (resume && resume.catch) { resume.catch(function () { }); } }
+        if (!gain.gain.cancelScheduledValues || !gain.gain.linearRampToValueAtTime) { throw new Error('Audio gain ramps are not available.'); }
       }
+    } catch (_) {
+      if (source) { try { source.disconnect(); } catch (_) { } }
+      if (gain) { try { gain.disconnect(); } catch (_) { } }
+      if (limiter) { try { limiter.disconnect(); } catch (_) { } }
+      source = gain = limiter = null;
     }
     function listen(name, callback) { if (audio.addEventListener) { audio.addEventListener(name, callback); } else { audio['on' + name] = callback; } }
     listen('loadedmetadata', setStart);
+    listen('durationchange', updateDuration);
+    listen('playing', playing);
+    listen('seeked', function () { if (started) { playing(); } });
+    listen('ratechange', syncEnvelope);
     listen('timeupdate', checkEnd);
     listen('ended', function () { finish(true); });
     listen('error', function () { finish(false); });
     if (audio.readyState >= 1) { setStart(); }
     else if (range.start > 0) { try { audio.currentTime = range.start; } catch (_) { } }
     if (finished) { return handle; }
-    var promise = audio.play();
+    var promise;
+    try { promise = audio.play(); } catch (error) { finish(false, false); throw error; }
     if (promise && promise.catch) { promise.catch(function () { if (!finished) { finish(false); } }); }
     return handle;
   }

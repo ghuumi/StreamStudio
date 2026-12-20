@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.Shell;
@@ -45,6 +46,7 @@ public sealed class CloudSyncService(
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (string Name, string? SoundName)> _renames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long Bytes, long Modified, string Hash)> _soundHashes = new(StringComparer.OrdinalIgnoreCase);
     private CloudSyncStatus _status = CloudSyncStatus.Idle;
     private CancellationTokenSource? _running;
 
@@ -127,31 +129,32 @@ public sealed class CloudSyncService(
     {
         var path = media.GetPath(mediaId);
         if (path is null) return null;
-        var sound = SoundFor(path);
-        if (sound is not null) journal.RememberSound(path, sound.Id);
-        var shared = sound is not null && SoundsFor(path).Any(s => s.Id != sound.Id);
-        var alias = shared && sound!.Name != name;
+        var group = SoundGroup(path);
+        var sound = group.Sound;
+        var key = group.CanonicalPath ?? path;
+        if (sound is not null) journal.RememberSound(key, sound.Id);
+        var alias = group.Shared && sound!.Name != name;
         if (sound is not null) name = sound.Name;
         lock (_gate)
         {
-            _renames[path] = (name, sound?.Name);
-            journal.SetRequestedName(path, name, sound?.Name);
+            _renames[key] = (name, sound?.Name);
+            journal.SetRequestedName(key, name, sound?.Name);
         }
 
         var result = RenameDeferred;
         var ran = await RunAsync(pausesWhenLive: true, async token =>
         {
-            if (journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null })
+            if (SentSoundEntry(group) is null)
             {
                 result = null;
                 return null;
             }
-            result = await RenameCoreAsync(path, token);
+            result = await RenameCoreAsync(key, token);
             return result;
         }, cancellationToken);
         if (!ran) return RenameDeferred;
         if (result is null) return alias ? SharedName : null;
-        if (journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null }) return null;
+        if (SentSoundEntry(group) is null) return null;
         return activity.Busy != StudioBusy.Nothing ? Status.Message ?? RenameDeferred : RenameDeferred;
     }
 
@@ -368,21 +371,87 @@ public sealed class CloudSyncService(
 
     private bool IsVideoFile(string path) => PathGuard.IsUnder(path, paths.StreamRecordingsDir) || PathGuard.IsUnder(path, paths.StreamClipsDir);
 
-    private IEnumerable<SoundItem> SoundsFor(string path) => PathGuard.IsUnder(path, paths.MediaDir)
-        ? studio?.Current.Soundboards.SelectMany(b => b.Sounds)
-            .Where(s => string.Equals(s.MediaId, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase)) ?? []
-        : [];
+    private sealed record SoundGroupInfo(SoundItem? Sound, string? CanonicalPath, bool Shared, IReadOnlyList<string> Paths);
 
-    private SoundItem? SoundFor(string path)
+    private SoundGroupInfo SoundGroup(string path, string? assetId = null)
     {
-        var sounds = SoundsFor(path).ToList();
-        var canonicalId = journal.Find(path)?.SoundId;
-        // The first reference is canonical when no sound has been remembered; it stays canonical across moves while it still exists.
-        return sounds.FirstOrDefault(s => s.Id == canonicalId) ?? sounds.FirstOrDefault();
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { path };
+        var sounds = studio?.Current.Soundboards.SelectMany(b => b.Sounds)
+            .Where(s => !string.IsNullOrWhiteSpace(s.MediaId))
+            .Select(s => (Sound: s, Path: media.GetPath(s.MediaId)))
+            .Where(s => s.Path is not null)
+            .Select(s => (s.Sound, Path: s.Path!)).ToList() ?? [];
+        var entries = journal.Entries().Where(e => IsSoundPath(e.Path) && e.AssetId is not null
+            && e.State is CloudSyncState.Sent or CloudSyncState.Sending).ToList();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (assetId is not null) ids.Add(assetId);
+        if (journal.Find(path) is { AssetId: { } id, State: CloudSyncState.Sent or CloudSyncState.Sending }) ids.Add(id);
+        // Identical local audio is grouped before sending; converted copies can instead reveal their shared ID on upload.
+        var hash = sounds.Count > 0 ? SoundHash(path) : null;
+        foreach (var sound in sounds)
+        {
+            if (paths.Contains(sound.Path) || hash is not null && hash == SoundHash(sound.Path))
+            {
+                paths.Add(sound.Path);
+                if (journal.Find(sound.Path) is { AssetId: { } linked, State: CloudSyncState.Sent or CloudSyncState.Sending }) ids.Add(linked);
+            }
+        }
+        foreach (var entry in entries.Where(e => e.SoundId is not null && !paths.Contains(e.Path)))
+        {
+            if (hash is null || hash != SoundHash(entry.Path)) continue;
+            paths.Add(entry.Path);
+            ids.Add(entry.AssetId!);
+        }
+        foreach (var entry in entries)
+        {
+            if (ids.Contains(entry.AssetId!)) paths.Add(entry.Path);
+        }
+        var group = sounds.Where(s => paths.Contains(s.Path) || ids.Contains(journal.Find(s.Path)?.AssetId ?? "")).ToList();
+        var remembered = entries.Where(e => paths.Contains(e.Path) && e.SoundId is not null)
+            .Select(e => e.SoundId).Distinct(StringComparer.Ordinal).ToList();
+        var canonical = group.FirstOrDefault(s => remembered.Contains(s.Sound.Id));
+        // A single remembered reference stays canonical across moves; if old notes disagree, studio order breaks the tie.
+        if (remembered.Count == 1) canonical = group.FirstOrDefault(s => s.Sound.Id == remembered[0]);
+        if (canonical.Sound is null) canonical = group.FirstOrDefault();
+        return new(canonical.Sound, canonical.Path, group.Select(s => s.Sound.Id).Distinct(StringComparer.Ordinal).Skip(1).Any(), [.. paths]);
     }
+
+    private bool IsSoundPath(string path) => PathGuard.IsUnder(path, paths.MediaDir) && Path.GetExtension(path).ToLowerInvariant() is ".wav" or ".mp3" or ".ogg"
+        || PathGuard.IsUnder(path, paths.RecordingLibraryDir) && Path.GetExtension(path).ToLowerInvariant() is ".wav" or ".mp3" or ".ogg";
+
+    private (long Bytes, string Hash)? SoundHash(string path)
+    {
+        if (!IsSoundPath(path)) return null;
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return null;
+            var bytes = info.Length;
+            var modified = info.LastWriteTimeUtc.Ticks;
+            lock (_gate)
+                if (_soundHashes.TryGetValue(path, out var cached) && cached.Bytes == bytes && cached.Modified == modified)
+                    return (bytes, cached.Hash);
+            using var stream = File.OpenRead(path);
+            var hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            info.Refresh();
+            if (info.Length != bytes || info.LastWriteTimeUtc.Ticks != modified) return null;
+            lock (_gate) _soundHashes[path] = (bytes, modified, hash);
+            return (bytes, hash);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private CloudSyncEntry? SentSoundEntry(SoundGroupInfo group) =>
+        (group.CanonicalPath is { } path ? journal.Find(path) : null) is { State: CloudSyncState.Sent, AssetId: not null } canonical
+            ? canonical
+            : group.Paths.Select(journal.Find).FirstOrDefault(e => e is { State: CloudSyncState.Sent, AssetId: not null });
 
     private string? DesiredName(string path, SoundItem? sound)
     {
+        if (sound is not null) path = media.GetPath(sound.MediaId) ?? path;
         var entry = journal.Find(path);
         (string Name, string? SoundName)? rename;
         lock (_gate) rename = _renames.TryGetValue(path, out var latest) ? latest : null;
@@ -409,13 +478,18 @@ public sealed class CloudSyncService(
 
     private async Task<string?> RenameCoreAsync(string path, CancellationToken cancellationToken)
     {
-        var sound = SoundFor(path);
+        var group = SoundGroup(path);
+        var sound = group.Sound;
         if (sound is not null) journal.RememberSound(path, sound.Id);
         var candidate = eligibility.Check(path, CloudAssetRole.Sound, out _);
         if (candidate is null) return RenameDeferred;
         candidate = Named(candidate, DesiredName(path, sound));
-        var entry = journal.Find(path)!;
-        if (entry.Name == candidate.Name) return null;
+        var entry = SentSoundEntry(group)!;
+        if (entry.Name == candidate.Name)
+        {
+            journal.ReconcileAsset(entry.AssetId!, entry.Name!, sound?.Id);
+            return null;
+        }
 
         string? converted = null;
         try
@@ -430,10 +504,16 @@ public sealed class CloudSyncService(
             }
             Update(s => s with { Current = upload.Name, Preparing = false, SentBytes = 0, TotalBytes = upload.Bytes });
             var asset = await uploader.UploadAsync(upload, null, null, null, cancellationToken);
-            var latest = journal.Find(path);
-            if (latest is { State: CloudSyncState.Sent, AssetId: not null })
-                journal.SetUpload(latest with { Name = asset.Name });
-            var current = SoundFor(path);
+            var current = SoundGroup(path, asset.AssetId).Sound;
+            if (current is not null) journal.RememberSound(path, current.Id);
+            journal.ReconcileAsset(asset.AssetId, asset.Name, current?.Id);
+            var desired = Named(candidate, DesiredName(path, current)).Name;
+            if (current?.Id != sound?.Id && current is not null && asset.Name != desired && !asset.ReadOnly)
+            {
+                asset = await uploader.UploadAsync(upload with { Name = desired }, null, null, null, cancellationToken);
+                journal.ReconcileAsset(asset.AssetId, asset.Name, current?.Id);
+            }
+            current = SoundGroup(path, asset.AssetId).Sound;
             if (asset.Name != candidate.Name || current is not null && Named(candidate, current.Name).Name != candidate.Name)
                 return RenameDeferred;
             return null;
@@ -466,7 +546,7 @@ public sealed class CloudSyncService(
                 if (problem != CloudUploadEligibility.StillWriting && !journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks)) KeepHere(path, info, problem);
                 continue;
             }
-            var sound = candidate.Role == CloudAssetRole.Sound ? SoundFor(path) : null;
+            var sound = candidate.Role == CloudAssetRole.Sound ? SoundGroup(path).Sound : null;
             if (sound is not null) journal.RememberSound(path, sound.Id);
             if (candidate.Role == CloudAssetRole.Sound) candidate = Named(candidate, DesiredName(path, sound));
             if (journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks, candidate.Role == CloudAssetRole.Sound && (sound is not null || journal.Find(path)?.RequestedName is not null) ? candidate.Name : null)) continue;
@@ -545,7 +625,8 @@ public sealed class CloudSyncService(
                     id =>
                     {
                         assetId = id;
-                        journal.SetUpload(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sending, id, null) with { SoundId = soundId });
+                        var sound = source.Role == CloudAssetRole.Sound ? SoundGroup(source.Path, id).Sound : null;
+                        journal.SetUpload(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sending, id, null) with { SoundId = sound?.Id ?? soundId });
                     }, cancellationToken);
 
                 // A file that changed while it was being sent isn't what was stored; it will be looked at again.
@@ -556,7 +637,22 @@ public sealed class CloudSyncService(
                     return false;
                 }
 
-                journal.SetUpload(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null) with { Name = asset.Name, SoundId = soundId });
+                var canonical = source.Role == CloudAssetRole.Sound ? SoundGroup(source.Path, asset.AssetId).Sound : null;
+                journal.SetUpload(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null) with { Name = asset.Name, SoundId = canonical?.Id ?? soundId });
+                if (source.Role == CloudAssetRole.Sound)
+                {
+                    journal.ReconcileAsset(asset.AssetId, asset.Name, canonical?.Id);
+                    if (canonical is not null)
+                    {
+                        var desired = Named(source, DesiredName(source.Path, canonical)).Name;
+                        // A conversion can reveal an existing asset with a different canonical sound than this source knew about.
+                        if (canonical.Id != soundId && asset.Name != desired && !asset.ReadOnly)
+                        {
+                            asset = await uploader.UploadAsync(upload with { Name = desired }, null, null, null, cancellationToken);
+                            journal.ReconcileAsset(asset.AssetId, asset.Name, canonical.Id);
+                        }
+                    }
+                }
                 return true;
             }
             catch (CloudLibraryException ex) when (ex.Kind == CloudProblemKind.NotFound && assetId is not null && attempt == 0)

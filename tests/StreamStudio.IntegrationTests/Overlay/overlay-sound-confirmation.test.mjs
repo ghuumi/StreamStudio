@@ -107,3 +107,19 @@ test('synchronous shared playback completion does not leave a stale handle', () 
   assert.deepEqual(results, [['reward', true]]);
   assert.equal(stops, 0);
 });
+
+test('a shared player returning no handle reports failure and leaves no entry to stop', () => {
+  const { renderer, results, sandbox } = setup();
+  sandbox.window.StreamStudioSound = { play() { return null; } };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
+});
+
+test('a shared startup exception reports once even when a stop follows', () => {
+  const { renderer, results, sandbox } = setup();
+  sandbox.window.StreamStudioSound = { play() { throw new Error('cannot start'); } };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
+});
