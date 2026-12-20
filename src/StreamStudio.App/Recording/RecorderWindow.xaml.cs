@@ -14,6 +14,7 @@ using StreamStudio.App.Shell;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.App.Recording;
 
@@ -38,6 +39,7 @@ internal sealed partial class RecorderWindow : Window
     private readonly Geometry _square;
     private int _refreshQueued;
     private bool _updating;
+    private bool _updatingGroups;
     private bool _hostClosing;
     private bool _closed;
     private bool _ticking;
@@ -84,6 +86,14 @@ internal sealed partial class RecorderWindow : Window
         SpeakersRow.DeviceChosen += (_, id) => Fire(() => _session.SelectDeviceAsync(RecorderSource.Speakers, id));
         SpeakersRow.RetryRequested += (_, _) => Fire(() => _session.RetryAsync(RecorderSource.Speakers));
         SpeakersRow.PrivacyRequested += (_, _) => OpenPrivacySettings();
+
+        if (_session.SoundboardGroups is { } groups)
+        {
+            GroupRow.Visibility = Visibility.Visible;
+            GroupCombo.SelectionChanged += OnGroupChanged;
+            groups.Changed += OnGroupsChanged;
+            RefreshGroups();
+        }
 
         _tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TickEvery };
         _tick.Tick += (_, _) => _session.Tick();
@@ -186,6 +196,7 @@ internal sealed partial class RecorderWindow : Window
     {
         _closed = true;
         _session.Changed -= OnSessionChanged;
+        if (_session.SoundboardGroups is { } groups) groups.Changed -= OnGroupsChanged;
         _tick.Stop();
         _previewEnds.Stop();
         StopPreview();
@@ -201,7 +212,7 @@ internal sealed partial class RecorderWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (e.Key != Key.Escape || e.Handled || MicrophoneRow.IsPickingDevice || SpeakersRow.IsPickingDevice)
+        if (e.Key != Key.Escape || e.Handled || MicrophoneRow.IsPickingDevice || SpeakersRow.IsPickingDevice || GroupCombo.IsDropDownOpen)
         {
             return;
         }
@@ -367,6 +378,7 @@ internal sealed partial class RecorderWindow : Window
             EndSlider.IsEnabled = editing;
             PlayButton.IsEnabled = editing;
             NameBox.IsEnabled = editing;
+            GroupCombo.IsEnabled = editing;
             AgainButton.IsEnabled = editing;
             DiscardButton.IsEnabled = editing;
             SaveButton.Content = view.Phase == RecorderPhase.Saving ? RecorderPresenter.SavingLabel : RecorderPresenter.SaveLabel;
@@ -555,6 +567,45 @@ internal sealed partial class RecorderWindow : Window
         {
             _session.SetName(NameBox.Text);
         }
+    }
+
+    private void OnGroupsChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.CheckAccess()) RefreshGroups();
+        else _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)RefreshGroups);
+    }
+
+    private void RefreshGroups()
+    {
+        if (_closed || _session.SoundboardGroups is not { } groups) return;
+        _updatingGroups = true;
+        try
+        {
+            var choices = groups.Choices;
+            var selected = choices.FirstOrDefault(c => !c.IsNew && c.Id == groups.GroupId);
+            if (GroupCombo.ItemsSource is IReadOnlyList<SoundboardGroupChoice> old && old.SequenceEqual(choices) && Equals(GroupCombo.SelectedItem, selected)) return;
+            GroupCombo.ItemsSource = choices;
+            GroupCombo.SelectedItem = selected;
+        }
+        finally
+        {
+            _updatingGroups = false;
+        }
+    }
+
+    private void OnGroupChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingGroups || _session.SoundboardGroups is not { } groups || GroupCombo.SelectedItem is not SoundboardGroupChoice choice) return;
+        if (!choice.IsNew)
+        {
+            groups.GroupId = choice.Id;
+            return;
+        }
+
+        RefreshGroups();
+        var dialog = new SoundboardGroupNameWindow(this, null, groups.NameProblem, name => groups.Create(name).Problem, _logger);
+        dialog.ShowDialog();
+        RefreshGroups();
     }
 
     // The suggested name is all selected when she tabs in or clicks in for the first time, so typing replaces it.

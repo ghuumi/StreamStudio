@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Recording;
 using StreamStudio.Core.Tests.Storage;
@@ -77,6 +79,29 @@ public sealed class SoundRecorderTests : IDisposable
         }
 
         Assert.False(File.Exists(sound.FilePath));
+    }
+
+    [Fact]
+    public async Task A_soundboard_recording_keeps_the_group_she_chose_before_saving()
+    {
+        var studio = new InMemoryStudio(new StudioState { Soundboards = [new Soundboard { Id = "b", Groups = [new SoundGroup { Id = "g", Name = "Greetings" }] }] });
+        using var groups = new SoundboardGroupPicker(studio, "b");
+        var recording = _recorder.RecordAsync(groups);
+        var session = _host.Last;
+        var mic = ListeningToMicrophone();
+
+        Assert.Same(groups, session.SoundboardGroups);
+        groups.GroupId = "g";
+        session.Record();
+        Hear(mic, 1);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        session.Stop();
+        await session.SaveAsync();
+        var sound = await recording;
+
+        Assert.NotNull(sound);
+        try { Assert.Equal("g", sound.SoundboardGroupId); }
+        finally { sound.Discard(); }
     }
 
     [Fact]

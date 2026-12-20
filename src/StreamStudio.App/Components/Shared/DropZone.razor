@@ -4,6 +4,7 @@
    is handed to OnFiles as a file, just like a picked one, so the page can't tell the difference. *@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
+@using StreamStudio.Core.Sounds
 @inherits SubscribingComponent
 @inject IFileDropService Drops
 @inject IFilePickerService Picker
@@ -83,6 +84,10 @@
 
     [Parameter] public EventCallback<IReadOnlyList<string>> OnFiles { get; set; }
 
+    [Parameter] public Func<SoundboardGroupPicker?>? RecordingGroups { get; set; }
+
+    [Parameter] public EventCallback<RecordedSound> OnRecorded { get; set; }
+
     /// <summary>Replaces the default icon and text (the Browse button stays).</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
@@ -148,9 +153,12 @@
     private async Task RecordAsync()
     {
         RecordedSound? sound;
+        using var groups = RecordingGroups?.Invoke();
+        var onRecorded = OnRecorded;
+        var onFiles = OnFiles;
         try
         {
-            sound = await Recorder.RecordAsync(_gone.Token);
+            sound = groups is null ? await Recorder.RecordAsync(_gone.Token) : await Recorder.RecordAsync(groups, _gone.Token);
         }
         catch (Exception ex)
         {
@@ -162,7 +170,8 @@
         if (sound is null) return;
         try
         {
-            await OnFiles.InvokeAsync([sound.FilePath]);
+            if (onRecorded.HasDelegate) await onRecorded.InvokeAsync(sound);
+            else await onFiles.InvokeAsync([sound.FilePath]);
         }
         finally
         {

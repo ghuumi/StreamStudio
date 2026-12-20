@@ -110,6 +110,12 @@
                              GotKeyboardFocus="OnNameGotKeyboardFocus" PreviewMouseLeftButtonDown="OnNameMouseDown"
                              AutomationProperties.AutomationId="RecorderName" />
 
+                    <StackPanel x:Name="GroupRow" Visibility="Collapsed" Margin="0,14,0,0">
+                        <TextBlock Text="Group" Style="{StaticResource Label}" Margin="0,0,0,6" />
+                        <ComboBox x:Name="GroupCombo" Style="{StaticResource RecorderCombo}" Height="34"
+                                  AutomationProperties.Name="Group" AutomationProperties.AutomationId="RecorderGroup" />
+                    </StackPanel>
+
                     <Grid Margin="0,20,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />

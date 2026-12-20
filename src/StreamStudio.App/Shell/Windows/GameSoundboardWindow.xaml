@@ -51,12 +51,6 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
-        <Style x:Key="RecordingButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
-            <Setter Property="Background" Value="#B91C1C" />
-            <Setter Property="BorderBrush" Value="#F87171" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-
         <!-- A sound: its colour, emoji, name and key. Tag "playing" lights it up for a moment after a click. -->
         <Style x:Key="SoundButton" TargetType="Button">
             <Setter Property="Focusable" Value="False" />
@@ -169,7 +163,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="RecordButton" Grid.Column="1" Style="{StaticResource ToolButton}" Margin="0,0,4,0"
-                        ToolTip="Start or stop a video recording" Click="OnRecordClick">
+                        ToolTip="Record a sound" Click="OnRecordClick">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="●" FontSize="9" VerticalAlignment="Center" Margin="0,0,5,1" />
                         <TextBlock x:Name="RecordText" VerticalAlignment="Center" />
@@ -187,7 +181,11 @@
             </Grid>
 
             <!-- Her boards, to switch between (only when she has more than one). -->
-            <WrapPanel x:Name="BoardTabs" DockPanel.Dock="Top" Margin="0,8,0,0" Visibility="Collapsed" />
+            <DockPanel DockPanel.Dock="Top" Margin="0,6,0,0">
+                <Button x:Name="NewGroupButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="+ New group"
+                        Margin="4,0,0,4" Click="OnNewGroupClick" AutomationProperties.Name="New group" />
+                <WrapPanel x:Name="BoardTabs" Visibility="Collapsed" />
+            </DockPanel>
 
             <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
                 <Grid.ColumnDefinitions>
@@ -209,6 +207,10 @@
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <StackPanel x:Name="SoundGroups" />
+                        <Border x:Name="GroupRootEnd" Margin="0,4,0,4" Padding="7" CornerRadius="6" BorderBrush="#A78BFA"
+                                BorderThickness="1" Visibility="Collapsed">
+                            <TextBlock Text="Drop here to move to the end" FontSize="12" Foreground="#DDD6FE" />
+                        </Border>
                         <WrapPanel x:Name="SoundButtons" />
                     </StackPanel>
                 </ScrollViewer>

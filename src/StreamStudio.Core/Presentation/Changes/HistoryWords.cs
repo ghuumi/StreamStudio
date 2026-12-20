@@ -56,8 +56,10 @@ public static class HistoryWords
     public const string ChangedStickersSoundShows = "Changed the stickers a sound shows";
     public const string RenamedSoundboard = "Renamed a soundboard";
     public const string AddedGroup = "Added a group";
+    public const string AddedSubgroup = "Added a subgroup";
     public const string ChangedGroup = "Changed a group";
     public const string RenamedGroup = "Renamed a group";
+    public const string MovedGroup = "Moved a group";
     public const string TurnedSoundsOnStreamOn = "Turned sounds on stream on";
     public const string TurnedSoundsOnStreamOff = "Turned sounds on stream off";
     public const string ChangedSoundFile = "Changed a sound's file";

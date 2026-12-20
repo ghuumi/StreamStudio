@@ -70,6 +70,7 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
         foreach (var board in state.Soundboards)
         {
             if (string.IsNullOrWhiteSpace(board.Name)) board.Name = "Soundboard";
+            SoundboardGroups.Normalize(board);
             foreach (var group in board.Groups)
             {
                 if (string.IsNullOrWhiteSpace(group.Name)) group.Name = "Group";

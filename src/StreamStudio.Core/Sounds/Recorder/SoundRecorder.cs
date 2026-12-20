@@ -28,6 +28,15 @@ public interface ISoundRecorder : INotifyChanged
     /// </remarks>
     Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Records for a soundboard and lets her pick or make a group before saving.</summary>
+    async Task<RecordedSound?> RecordAsync(SoundboardGroupPicker groups, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        var sound = await RecordAsync(cancellationToken).ConfigureAwait(false);
+        if (sound is not null) sound.SoundboardGroupId = groups.GroupId;
+        return sound;
+    }
+
     /// <summary>Stream Studio is quitting: the recorder closes straight away and nothing is saved.</summary>
     void CloseForQuit();
 }
@@ -108,7 +117,15 @@ public sealed class SoundRecorder : ISoundRecorder
 
     public event EventHandler? Changed;
 
-    public async Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default)
+    public Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default) => OpenAsync(null, cancellationToken);
+
+    public Task<RecordedSound?> RecordAsync(SoundboardGroupPicker groups, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        return OpenAsync(groups, cancellationToken);
+    }
+
+    private async Task<RecordedSound?> OpenAsync(SoundboardGroupPicker? groups, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -139,7 +156,8 @@ public sealed class SoundRecorder : ISoundRecorder
                     RecordingsFolder,
                     _time,
                     Remember,
-                    _logger);
+                    _logger,
+                    groups);
             }
         }
 
@@ -187,6 +205,7 @@ public sealed class SoundRecorder : ISoundRecorder
 
         if (sound is not null)
         {
+            if (groups is not null) sound.SoundboardGroupId = groups.GroupId;
             await KeepCopyAsync(sound).ConfigureAwait(false);
         }
 

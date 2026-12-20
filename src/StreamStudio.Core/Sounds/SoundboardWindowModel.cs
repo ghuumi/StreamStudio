@@ -5,13 +5,15 @@ using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Sounds;
 
 /// <summary>
 /// What the open pop-out soundboard shows and does. It works out what to show again only when something it shows
-/// changed (her sounds, sound keys, or local video recording), and says so only when the result is different, so the
+/// changed (her sounds, sound keys, or sound recorder), and says so only when the result is different, so the
 /// window only redraws then. While she's testing her keys, the window calls <see cref="Refresh"/> once a second.
 /// </summary>
 public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
@@ -20,7 +22,8 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private readonly IStudioEvents _events;
     private readonly ISettingsService _settings;
     private readonly ISoundKeys _keys;
-    private readonly IOfflineRecording _recording;
+    private readonly ISoundRecorder _recorder;
+    private readonly IMediaLibrary _media;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -33,7 +36,8 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         IStudioEvents events,
         ISettingsService settings,
         ISoundKeys keys,
-        IOfflineRecording recording,
+        ISoundRecorder recorder,
+        IMediaLibrary media,
         TimeProvider time,
         ILogger logger)
     {
@@ -41,21 +45,23 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(keys);
-        ArgumentNullException.ThrowIfNull(recording);
+        ArgumentNullException.ThrowIfNull(recorder);
+        ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _studio = studio;
         _events = events;
         _settings = settings;
         _keys = keys;
-        _recording = recording;
+        _recorder = recorder;
+        _media = media;
         _time = time;
         _logger = logger;
         _boardId = settings.Current.SoundboardWindow.BoardId;
         _view = Build();
         studio.Changed += OnStudioChanged;
         keys.Changed += OnKeysChanged;
-        recording.Changed += OnRecordingChanged;
+        recorder.Changed += OnRecordingChanged;
     }
 
     public SoundboardWindowView View { get { lock (_gate) return _view; } }
@@ -101,15 +107,69 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         return moved;
     }
 
-    /// <summary>Starts the local video recording, or stops the one already running.</summary>
-    public Task ToggleRecordingAsync()
+    /// <summary>Opens the sound recorder and adds what she saves to the board showing, in the group she chose.</summary>
+    public async Task<SoundboardRecordingResult> RecordSoundAsync(string? groupId = null)
     {
+        string? boardId;
         lock (_gate)
         {
-            if (_disposed) return Task.CompletedTask;
+            if (_disposed) return new(false);
+            boardId = _view.BoardId;
         }
 
-        return _recording.ToggleAsync();
+        if (boardId is null) return new(false, SoundboardGroups.BoardNotFound);
+        using var groups = new SoundboardGroupPicker(_studio, boardId, groupId);
+        var sound = await _recorder.RecordAsync(groups).ConfigureAwait(false);
+        if (sound is null) return new(false);
+        try
+        {
+            if (!_studio.Current.Soundboards.Any(b => b.Id == boardId)) return new(false, SoundboardGroups.BoardNotFound);
+            var result = await _media.ImportFileAsync(sound.FilePath, MediaKind.Audio).ConfigureAwait(false);
+            if (!result.Success) return new(false, result.Error ?? "That sound could not be added.", sound.LibraryProblem);
+            var added = false;
+            _studio.Update(StudioAreas.Soundboards, state =>
+            {
+                var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+                if (board is null) return;
+                var selected = sound.SoundboardGroupId ?? groups.GroupId;
+                if (selected is not null && !board.Groups.Any(g => g.Id == selected)) selected = null;
+                board.Sounds.Add(SoundboardSounds.New(sound.Name, result.MediaId!, Path.GetFileName(sound.FilePath), board.Sounds.Count, selected));
+                added = true;
+            }, HistoryWords.AddedSounds(1));
+            if (!added) _media.Delete(result.MediaId);
+            return new(added, added ? null : SoundboardGroups.BoardNotFound, sound.LibraryProblem);
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
+
+    /// <summary>Also available to callers that just want to open the recorder.</summary>
+    public Task ToggleRecordingAsync() => RecordSoundAsync();
+
+    public string? GroupNameProblem(string? name) =>
+        SoundboardGroups.NameProblem(_studio.Current.Soundboards.FirstOrDefault(b => b.Id == View.BoardId), name);
+
+    public (SoundGroup? Group, string? Problem) CreateGroup(string name, string? parentId = null) =>
+        View.BoardId is { } boardId ? SoundboardGroups.Create(_studio, boardId, name, parentId) : (null, SoundboardGroups.BoardNotFound);
+
+    public bool CanMoveGroup(string groupId, string? parentId, string? beforeId = null) =>
+        _studio.Current.Soundboards.FirstOrDefault(b => b.Id == View.BoardId) is { } board && SoundboardGroups.CanMove(board, groupId, parentId, beforeId);
+
+    /// <summary>Moves a group among its siblings, or into another group without making a cycle.</summary>
+    public bool MoveGroup(string groupId, string? parentId, string? beforeId = null)
+    {
+        var boardId = View.BoardId;
+        var board = _studio.Current.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        if (board is null || !SoundboardGroups.WouldMove(board, groupId, parentId, beforeId)) return false;
+        var moved = false;
+        _studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var target = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+            if (target is not null) moved = SoundboardGroups.Move(target, groupId, parentId, beforeId);
+        }, HistoryWords.MovedGroup);
+        return moved;
     }
 
     /// <summary>She picked another board: it shows now, and next time the window opens.</summary>
@@ -164,7 +224,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         return true;
     }
 
-    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recording.Status);
+    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recorder.IsOpen);
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {
@@ -179,7 +239,9 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     {
         _studio.Changed -= OnStudioChanged;
         _keys.Changed -= OnKeysChanged;
-        _recording.Changed -= OnRecordingChanged;
+        _recorder.Changed -= OnRecordingChanged;
         lock (_gate) _disposed = true;
     }
+
+    public sealed record SoundboardRecordingResult(bool Added, string? Problem = null, RecordingProblem? LibraryProblem = null);
 }
