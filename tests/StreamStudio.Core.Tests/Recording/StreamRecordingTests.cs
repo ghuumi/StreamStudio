@@ -25,6 +25,16 @@ public sealed class StreamRecordingTests
         => Assert.Equal(expected, ClipPhrase.Matches(text, confidence));
 
     [Fact]
+    public void The_voice_phrase_can_be_changed_and_compares_whole_normalized_words()
+    {
+        Assert.True(ClipPhrase.Matches("  SAVE   THIS MOMENT ", "save this moment", .9f));
+        Assert.True(ClipPhrase.Matches("save this moment", " save   this moment ", .7f));
+        Assert.False(ClipPhrase.Matches("clip that", "save this moment", .9f));
+        Assert.False(ClipPhrase.Matches("please save this moment", "save this moment", .9f));
+        Assert.False(ClipPhrase.Matches("save this moment", "", .9f));
+    }
+
+    [Fact]
     public async Task Turning_recording_off_never_starts_a_capture_and_clipping_explains_why_it_cannot_run()
     {
         var root = Path.Combine(Path.GetTempPath(), "ss-stream-record-off-" + Guid.NewGuid().ToString("N"));
@@ -128,6 +138,7 @@ public sealed class StreamRecordingTests
         {
             var paths = AppPaths.ForRoot(root);
             var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            settings.Update(s => s.StreamRecording.ClipSecondsAfter = 0);
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero));
             recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
                 NullLogger<StreamRecording>.Instance, launcher: launcher, title: title, time: time);
@@ -145,6 +156,102 @@ public sealed class StreamRecordingTests
 
             Assert.True(clip.Success, clip.Problem);
             Assert.Equal("Clip-2026-12-05-153651-First stream.mp4", Path.GetFileName(clip.FilePath));
+        }
+        finally
+        {
+            launcher.ReleaseNormalization();
+            if (clipping is { IsCompleted: false })
+            {
+                try { await clipping; }
+                catch { }
+            }
+            if (recorder is not null) await recorder.StopAsync();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_clip_waits_for_the_time_after_the_trigger_before_it_cuts_the_requested_window()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "stream-clip-window-" + Guid.NewGuid().ToString("N"));
+        var launcher = new ClipTitleLauncher(Recording(40).Bytes, "120");
+        StreamRecording? recorder = null;
+        Task<StreamClipResult>? clipping = null;
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            settings.Update(s =>
+            {
+                s.StreamRecording.ClipSecondsBefore = 5;
+                s.StreamRecording.ClipSecondsAfter = 60;
+            });
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero));
+            recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
+                NullLogger<StreamRecording>.Instance, launcher: launcher, time: time);
+
+            await recorder.StartAsync("rtmp://127.0.0.1/live", CancellationToken.None);
+            await WaitForPhaseAsync(recorder, StreamRecordingPhase.Recording);
+            clipping = recorder.ClipAsync();
+            await WaitForAsync(() => recorder.Status.MakingClip);
+            await Task.Yield();
+
+            Assert.False(launcher.NormalizationStarted.Task.IsCompleted);
+            time.Advance(TimeSpan.FromSeconds(59));
+            await Task.Yield();
+            Assert.False(launcher.NormalizationStarted.Task.IsCompleted);
+
+            time.Advance(TimeSpan.FromSeconds(1));
+            await launcher.NormalizationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            launcher.ReleaseNormalization();
+            var clip = await clipping;
+
+            Assert.True(clip.Success, clip.Problem);
+            Assert.NotNull(launcher.EncodeArguments);
+            var encode = launcher.EncodeArguments!;
+            Assert.Equal("65", encode[Array.IndexOf(encode, "-t") + 1]);
+        }
+        finally
+        {
+            launcher.ReleaseNormalization();
+            if (clipping is { IsCompleted: false })
+            {
+                try { await clipping; }
+                catch { }
+            }
+            if (recorder is not null) await recorder.StopAsync();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Stopping_before_the_after_time_keeps_the_clip_that_is_available()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "stream-clip-stop-" + Guid.NewGuid().ToString("N"));
+        var launcher = new ClipTitleLauncher(Recording(40).Bytes);
+        StreamRecording? recorder = null;
+        Task<StreamClipResult>? clipping = null;
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            settings.Update(s => s.StreamRecording.ClipSecondsAfter = 60);
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 5, 15, 36, 51, TimeSpan.Zero));
+            recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
+                NullLogger<StreamRecording>.Instance, launcher: launcher, time: time);
+
+            await recorder.StartAsync("rtmp://127.0.0.1/live", CancellationToken.None);
+            await WaitForPhaseAsync(recorder, StreamRecordingPhase.Recording);
+            clipping = recorder.ClipAsync();
+            await WaitForAsync(() => recorder.Status.MakingClip);
+
+            await recorder.StopAsync();
+            await launcher.NormalizationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            launcher.ReleaseNormalization();
+            var clip = await clipping;
+
+            Assert.True(clip.Success, clip.Problem);
+            Assert.Equal(StreamRecordingPhase.Idle, recorder.Status.Phase);
         }
         finally
         {
@@ -362,10 +469,11 @@ public sealed class StreamRecordingTests
         public Task<string?> ReadAsync(CancellationToken cancellationToken = default) => Task.FromResult(Value);
     }
 
-    private sealed class ClipTitleLauncher(byte[] recording) : IProcessLauncher
+    private sealed class ClipTitleLauncher(byte[] recording, string clipDuration = "1") : IProcessLauncher
     {
         private readonly TaskCompletionSource _normalization = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource NormalizationStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string[]? EncodeArguments { get; private set; }
 
         public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
         {
@@ -384,8 +492,9 @@ public sealed class StreamRecordingTests
             }
 
             if (fileName == "ffprobe")
-                return new ScriptedClipProcess("""{"streams":[{"start_time":"0","duration":"1"}]}""");
+                return new ScriptedClipProcess($$"""{"streams":[{"start_time":"0","duration":"{{clipDuration}}"}]}""");
 
+            if (args.Contains("-ss")) EncodeArguments = args;
             File.WriteAllBytes(args[^1], [1]);
             return new ScriptedClipProcess();
         }
@@ -447,6 +556,12 @@ public sealed class StreamRecordingTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (recorder.Status.Phase != phase) await Task.Delay(10, timeout.Token);
+    }
+
+    private static async Task WaitForAsync(Func<bool> ready)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!ready()) await Task.Delay(10, timeout.Token);
     }
 
     private sealed class CompletedCaptureLauncher : IProcessLauncher

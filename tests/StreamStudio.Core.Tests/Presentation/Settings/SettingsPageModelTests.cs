@@ -245,6 +245,39 @@ public sealed class SettingsPageModelTests
     }
 
     [Fact]
+    public void Clip_controls_save_valid_windows_and_phrases_and_keep_bad_entries_visible()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("75");
+        rig.Model.SetClipSecondsAfter("25");
+        rig.Model.SetVoiceClipPhrase("  save   this moment ");
+        rig.Model.SetVoiceClips(true);
+
+        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(25, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal("save this moment", rig.Settings.Current.StreamRecording.VoiceClipPhrase);
+        Assert.True(rig.Settings.Current.StreamRecording.VoiceClips);
+        Assert.Equal("1 minute 40 seconds", rig.Model.ClipLength);
+        Assert.Equal(
+            [HistoryWords.ChangedClipWindow, HistoryWords.ChangedClipWindow, HistoryWords.ChangedClipPhrase, HistoryWords.ChangedRecordingVoiceClips],
+            rig.Settings.Descriptions);
+
+        rig.Model.SetClipSecondsBefore("300");
+        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(SettingsPageWords.ClipWindowTooLong, rig.Model.State.ClipWindowProblem);
+
+        rig.Model.SetVoiceClipPhrase(" ");
+        Assert.Equal("save this moment", rig.Settings.Current.StreamRecording.VoiceClipPhrase);
+        Assert.Equal(SettingsPageWords.ClipPhraseProblem, rig.Model.State.ClipPhraseProblem);
+
+        rig.Model.SetClipSecondsAfter("0");
+        rig.Model.SetClipSecondsBefore("0");
+        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(SettingsPageWords.ClipWindowEmpty, rig.Model.State.ClipWindowProblem);
+    }
+
+    [Fact]
     public void Every_sentence_in_SettingsPageWords_is_plain_words()
     {
         string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];

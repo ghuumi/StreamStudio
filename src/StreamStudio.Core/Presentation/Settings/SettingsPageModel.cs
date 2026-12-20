@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Engine.Import;
@@ -28,7 +29,9 @@ public sealed record SettingsPageState(
     bool Switching,
     bool ObsOpen,
     ProblemsNote? Problems = null,
-    bool SavingReport = false);
+    bool SavingReport = false,
+    string? ClipWindowProblem = null,
+    string? ClipPhraseProblem = null);
 
 /// <summary>What happened after she pressed a button in the Problems and logs card, and whether it went wrong.</summary>
 public sealed record ProblemsNote(string Text, bool IsProblem);
@@ -133,6 +136,8 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     public int ReportCount => _crashes.List().Count;
     public string ReportsDirectory => _crashes.Directory;
     public string LogDirectory => _logs.LogDirectory;
+    public string ClipLength => SettingsPageWords.ClipLength(_settings.Current.StreamRecording.ClipSecondsBefore, _settings.Current.StreamRecording.ClipSecondsAfter);
+    public string ClipWindowHint => SettingsPageWords.ClipWindowHint(_settings.Current.StreamRecording.ClipSecondsBefore, _settings.Current.StreamRecording.ClipSecondsAfter);
 
     public string CloseWindowHint => _settings.Current.CloseWindow switch
     {
@@ -227,6 +232,56 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     public void SetBool(Action<AppSettings> mutate) => _settings.Update(mutate, HistoryWords.ChangedSetting);
 
     public static bool ToBool(object? value) => value as bool? ?? string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+
+    public void SetVoiceClips(object? value) =>
+        _settings.Update(s => s.StreamRecording.VoiceClips = ToBool(value), HistoryWords.ChangedRecordingVoiceClips);
+
+    public void SetClipSecondsBefore(string? value) => SetClipSeconds(value, before: true);
+
+    public void SetClipSecondsAfter(string? value) => SetClipSeconds(value, before: false);
+
+    private void SetClipSeconds(string? value, bool before)
+    {
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
+            || seconds < 0 || seconds > StreamRecordingSettings.MaxClipLengthSeconds)
+        {
+            UpdateWhileOpen(s => s with { ClipWindowProblem = SettingsPageWords.ClipSecondsProblem });
+            return;
+        }
+
+        var current = _settings.Current.StreamRecording;
+        var clipBefore = before ? seconds : current.ClipSecondsBefore;
+        var clipAfter = before ? current.ClipSecondsAfter : seconds;
+        if (!StreamRecordingSettings.IsValidClipWindow(clipBefore, clipAfter))
+        {
+            UpdateWhileOpen(s => s with
+            {
+                ClipWindowProblem = clipBefore + clipAfter == 0
+                    ? SettingsPageWords.ClipWindowEmpty
+                    : SettingsPageWords.ClipWindowTooLong,
+            });
+            return;
+        }
+
+        UpdateWhileOpen(s => s with { ClipWindowProblem = null });
+        _settings.Update(s =>
+        {
+            if (before) s.StreamRecording.ClipSecondsBefore = seconds;
+            else s.StreamRecording.ClipSecondsAfter = seconds;
+        }, HistoryWords.ChangedClipWindow, before ? "clip.secondsBefore" : "clip.secondsAfter");
+    }
+
+    public void SetVoiceClipPhrase(string? value)
+    {
+        if (!StreamRecordingSettings.TryNormalizeVoiceClipPhrase(value, out var phrase))
+        {
+            UpdateWhileOpen(s => s with { ClipPhraseProblem = SettingsPageWords.ClipPhraseProblem });
+            return;
+        }
+
+        UpdateWhileOpen(s => s with { ClipPhraseProblem = null });
+        _settings.Update(s => s.StreamRecording.VoiceClipPhrase = phrase, HistoryWords.ChangedClipPhrase, "clip.phrase");
+    }
 
     public void SetKeepDays(string? value)
     {

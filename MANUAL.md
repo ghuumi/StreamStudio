@@ -687,17 +687,22 @@ When the recordings drive has less than **10 GB** free, the Go Live page warns b
 and keeps checking while recording. The warning never interrupts the stream; make room in Windows if
 you want to protect the rest of the recording.
 
-Turn on **Save a clip when I say "CLIP THAT"** to use your default Windows microphone while recording.
-Speech recognition happens on this PC, not in a cloud service. It is off until you choose it and stops
-listening when recording stops. English speech recognition must be installed in Windows; if it cannot
-listen, the page explains what to check. **Save last 5 minutes** works without a microphone.
+In **Setup → Settings → Clips**, set how many seconds to keep **Before Clip** and **After Clip**. The
+starting choice keeps 60 seconds on each side, for a 2-minute clip. The two sides must total between 1
+and 300 seconds. Pressing **Clip** in the chat window or the Go Live page starts that window at that
+moment. Stream Studio waits for the selected time after the press while recording keeps running, then
+saves the complete window as an MP4 in **Videos → Stream Studio → Clips**. If the stream is shorter or
+ends first, it keeps the footage that is available. Only one clip is made at a time.
 
-Either the voice command or the button saves the preceding five minutes as an MP4 in
-**Videos → Stream Studio → Clips**. For a shorter stream, it saves everything recorded so far. It uses
-the latest complete piece of video (normally within a quarter second of the command) and freezes that
-moment before making the clip. Only one clip is made at a time. Saving a clip can take a little while;
-its decoder, filter, and encoder pools are each limited to two threads and it can finish after you stop
-streaming. Your full recording is never trimmed or replaced.
+Turn on **Save a clip when I say my phrase** and choose the **Words to listen for** in the same Clips
+section. The phrase is matched in English on this PC, through the default Windows microphone, and only
+while a stream recording is running. The phrase, like the other clip choices, is remembered. Speech
+recognition must be installed in Windows; if it cannot listen, the page explains what to check. The
+Clip button works without a microphone.
+
+The clip is prepared from the latest complete pieces of video. Saving can take a little while and can
+finish after you stop streaming; its decoder, filter and encoder pools are each limited to two threads.
+Your full recording is never trimmed or replaced.
 
 Open **Editing** in the sidebar, then **Edit in ReelForge**. The real
 [ReelForge editor](https://github.com/ghuumi/reelforge) is included in Stream Studio and opens in its
@@ -2746,7 +2751,9 @@ under `reelforge\licences`. Internet access is needed for the first build, not f
 Recording checks are in `Core.Tests\Recording\StreamRecordingTests` and `Core.Tests\Settings\RecorderSettingsTests`.
 A clip reads only the recording's box headers and parses just the fragments near the end (`FragmentedMp4`);
 `FragmentIndex` keeps what an earlier clip found, so later clips in the same stream only read what was recorded
-since, and it holds only the last few minutes' fragments however long the stream runs.
+since, and it holds only the last configured window's fragments however long the stream runs. A clip with a
+post-trigger period waits while the stream continues recording, then snapshots the configured pre/post window
+under one clip request.
 
 Quitting always ends. As soon as a quit is asked for, `ExitWatchdog` is armed with `QuitPlan.EndBy` (10
 seconds, 4.5 when Windows signs out), so the wait for ReelForge to save counts too, and Stream Studio has
@@ -2768,7 +2775,7 @@ modules instead (`Process.MainModule`) took most of a second on the window's thr
 starting, because .NET retries 50 times. That kept the window too busy to quit on time and made Windows
 report it as "Not responding".
 The opt-in `IntegrationTests\Recording\StreamRecordingIntegrationTests` uses real media tools to check
-short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
+configured short clips, exact five-minute clips, sound, incomplete final fragments, concurrent requests, and capture.
 Set `STREAMSTUDIO_INTEGRATION=1`, `STREAMSTUDIO_TEST_FFMPEG`, and `STREAMSTUDIO_TEST_FFPROBE`.
 `ReelForgeIntegrationTests` additionally needs `STREAMSTUDIO_TEST_REELFORGE_DIR` pointing at the built
 app's `reelforge` folder; it uses headless Edge to import a recording offline and reload the saved project.

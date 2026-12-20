@@ -252,6 +252,8 @@ public static class HistoryWords
     public const string ChangedRecordingKeepDays = "Changed how many days recordings are kept";
     public const string ChangedRecordingMaxStorage = "Changed how much space recordings can use";
     public const string ChangedRecordingVoiceClips = "Changed voice clips";
+    public const string ChangedClipWindow = "Changed how long a clip keeps";
+    public const string ChangedClipPhrase = "Changed the words that save a clip";
     public const string StopTheStreamFirst = "Stop the stream first, then try again.";
     public const string StopTheRecordingFirst = "Stop the recording first, then try again.";
     public const string NothingToPutBack = "There's nothing to put back for this one.";

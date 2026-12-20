@@ -34,12 +34,16 @@ public sealed class RecorderSettingsTests : IDisposable
     {
         Paths.EnsureCreated();
 
-        var recorder = new SettingsService(Paths, NullLogger<SettingsService>.Instance).Current.Recorder;
+        var service = new SettingsService(Paths, NullLogger<SettingsService>.Instance);
+        var recorder = service.Current.Recorder;
 
         Assert.True(recorder.UseMicrophone);
         Assert.True(recorder.UseSpeakers);
         Assert.Null(recorder.MicrophoneId);
         Assert.Null(recorder.SpeakersId);
+        Assert.Equal(StreamRecordingSettings.DefaultClipSecondsBefore, service.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(StreamRecordingSettings.DefaultClipSecondsAfter, service.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal(StreamRecordingSettings.DefaultVoiceClipPhrase, service.Current.StreamRecording.VoiceClipPhrase);
     }
 
     [Fact]
@@ -57,6 +61,8 @@ public sealed class RecorderSettingsTests : IDisposable
         Assert.Equal("b2", settings.SoundboardWindow.BoardId);
         Assert.Equal("Ctrl+KeyM", settings.Hotkeys.MuteMic);
         Assert.True(settings.Window!.Maximized);
+        Assert.Equal(StreamRecordingSettings.DefaultClipSecondsBefore, settings.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(StreamRecordingSettings.DefaultClipSecondsAfter, settings.StreamRecording.ClipSecondsAfter);
     }
 
     [Fact]
@@ -185,10 +191,40 @@ public sealed class RecorderSettingsTests : IDisposable
         var service = Load(Her0120Settings);
         Assert.True(service.Current.StreamRecording.AutoRecord);
         Assert.False(service.Current.StreamRecording.VoiceClips);
-        service.Update(s => { s.StreamRecording.AutoRecord = false; s.StreamRecording.VoiceClips = true; });
+        service.Update(s =>
+        {
+            s.StreamRecording.AutoRecord = false;
+            s.StreamRecording.VoiceClips = true;
+            s.StreamRecording.ClipSecondsBefore = 45;
+            s.StreamRecording.ClipSecondsAfter = 75;
+            s.StreamRecording.VoiceClipPhrase = "  save   this moment  ";
+        });
         Assert.False(Reload().Current.StreamRecording.AutoRecord);
         Assert.True(Reload().Current.StreamRecording.VoiceClips);
+        Assert.Equal(45, Reload().Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(75, Reload().Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal("save this moment", Reload().Current.StreamRecording.VoiceClipPhrase);
         Assert.True(Load("""{"streamRecording":null}""").Current.StreamRecording.AutoRecord);
+    }
+
+    [Fact]
+    public void Damaged_clip_choices_are_repaired_to_a_short_shareable_window_and_a_usable_phrase()
+    {
+        var service = Load("""
+            {
+              "schemaVersion": 1,
+              "streamRecording": {
+                "clipSecondsBefore": 250,
+                "clipSecondsAfter": 200,
+                "voiceClipPhrase": "   "
+              }
+            }
+            """);
+
+        Assert.Null(service.LoadWarning);
+        Assert.Equal(250, service.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(50, service.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal(StreamRecordingSettings.DefaultVoiceClipPhrase, service.Current.StreamRecording.VoiceClipPhrase);
     }
 
     private SettingsService Load(string json)

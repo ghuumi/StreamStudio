@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace StreamStudio.Core.Presentation.Settings;
 
 /// <summary>Words the Settings page builds in code, kept in one place.</summary>
@@ -18,8 +20,26 @@ public static class SettingsPageWords
     public const string CloseQuitHint = "Closes Stream Studio and everything it started.";
     public const string CloseTrayHint = "Shortcuts, alerts and overlays keep working. To quit, right-click the Stream Studio icon next to the clock and choose Quit.";
     public const string CloseAskHint = "Stream Studio asks the next time you close the window.";
+    public const string ClipSecondsProblem = "Enter a whole number from 0 to 300 seconds.";
+    public const string ClipWindowEmpty = "Keep at least 1 second in the clip.";
+    public const string ClipWindowTooLong = "Keep the whole clip at 5 minutes or less.";
+    public const string ClipPhraseProblem = "Use a short phrase, 48 characters or fewer.";
 
     public static string UsingFfmpeg(string? version) => $"Using FFmpeg {version}.";
 
     public static string AppliesAfterStop(string saved) => saved + " It applies after you stop.";
+
+    public static string ClipLength(int before, int after) => SpokenLength(before + after);
+
+    public static string ClipWindowHint(int before, int after) =>
+        $"{SpokenLength(before)} before the button or words, and {SpokenLength(after)} after.";
+
+    private static string SpokenLength(int seconds)
+    {
+        var minutes = seconds / 60;
+        var remainder = seconds % 60;
+        if (minutes == 0) return string.Create(CultureInfo.InvariantCulture, $"{seconds} {(seconds == 1 ? "second" : "seconds")}");
+        var minuteText = $"{minutes} {(minutes == 1 ? "minute" : "minutes")}";
+        return remainder == 0 ? minuteText : $"{minuteText} {remainder} {(remainder == 1 ? "second" : "seconds")}";
+    }
 }

@@ -74,6 +74,26 @@ internal sealed class SettingsService : JsonStateStore<AppSettings>, ISettingsSe
             StreamRecordingSettings.MinMaxStorageGb,
             StreamRecordingSettings.MaxMaxStorageGb,
             StreamRecordingSettings.DefaultMaxStorageGb);
+        settings.StreamRecording.VoiceClipPhrase = StreamRecordingSettings.VoiceClipPhraseOrDefault(settings.StreamRecording.VoiceClipPhrase);
+        settings.StreamRecording.ClipSecondsBefore = settings.StreamRecording.ClipSecondsBefore is >= 0 and <= StreamRecordingSettings.MaxClipLengthSeconds
+            ? settings.StreamRecording.ClipSecondsBefore
+            : StreamRecordingSettings.DefaultClipSecondsBefore;
+        settings.StreamRecording.ClipSecondsAfter = settings.StreamRecording.ClipSecondsAfter is >= 0 and <= StreamRecordingSettings.MaxClipLengthSeconds
+            ? settings.StreamRecording.ClipSecondsAfter
+            : StreamRecordingSettings.DefaultClipSecondsAfter;
+        if (!StreamRecordingSettings.IsValidClipWindow(settings.StreamRecording.ClipSecondsBefore, settings.StreamRecording.ClipSecondsAfter))
+        {
+            if (settings.StreamRecording.ClipSecondsBefore == 0 && settings.StreamRecording.ClipSecondsAfter == 0)
+            {
+                settings.StreamRecording.ClipSecondsBefore = StreamRecordingSettings.DefaultClipSecondsBefore;
+                settings.StreamRecording.ClipSecondsAfter = StreamRecordingSettings.DefaultClipSecondsAfter;
+            }
+            else
+            {
+                settings.StreamRecording.ClipSecondsAfter =
+                    Math.Max(0, StreamRecordingSettings.MaxClipLengthSeconds - settings.StreamRecording.ClipSecondsBefore);
+            }
+        }
         settings.Hotkeys.Scenes = Shortcuts(settings.Hotkeys.Scenes);
         settings.Hotkeys.Sources = (settings.Hotkeys.Sources ?? [])
             .Where(scene => !string.IsNullOrEmpty(scene.Key))

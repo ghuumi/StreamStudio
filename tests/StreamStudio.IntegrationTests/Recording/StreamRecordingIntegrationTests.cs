@@ -36,6 +36,11 @@ public sealed class StreamRecordingIntegrationTests
                 "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "250000", fixture], root, ct);
             var bytes = await File.ReadAllBytesAsync(fixture, ct);
             var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            settings.Update(s =>
+            {
+                s.StreamRecording.ClipSecondsBefore = 300;
+                s.StreamRecording.ClipSecondsAfter = 0;
+            });
             var launcher = new SnapshotCaptureLauncher(fixture);
             recording = new StreamRecording(settings, new Tools(ffmpeg, ffprobe), paths, new SecretMasker(),
                 NullLogger<StreamRecording>.Instance, launcher: launcher);
