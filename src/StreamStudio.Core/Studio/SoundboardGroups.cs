@@ -112,6 +112,23 @@ public static class SoundboardGroups
         return (created, problem);
     }
 
+    public static string? Rename(IStudioService studio, string boardId, string groupId, string? name)
+    {
+        ArgumentNullException.ThrowIfNull(studio);
+        var problem = NameProblem(studio.Current.Soundboards.FirstOrDefault(b => b.Id == boardId), name, groupId);
+        if (problem is not null) return problem;
+
+        studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+            problem = NameProblem(board, name, groupId)
+                ?? (board?.Groups.Any(g => g.Id == groupId) == true ? null : GroupNotFound);
+            if (problem is null)
+                board!.Groups.First(g => g.Id == groupId).Name = name!.Trim();
+        }, HistoryWords.RenamedGroup, $"group:{groupId}:name");
+        return problem;
+    }
+
     public static bool CanMove(Soundboard board, string groupId, string? parentId, string? beforeId = null)
     {
         var group = board.Groups.FirstOrDefault(g => g.Id == groupId);

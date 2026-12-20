@@ -275,8 +275,8 @@
         _groupNameDraft = name ?? "";
         _groupNameProblem = SoundboardGroups.NameProblem(State.Soundboards.FirstOrDefault(b => b.Id == boardId), name, groupId);
         if (_groupNameProblem is not null) return;
-        UpdateGroup(boardId, groupId, g => g.Name = name!.Trim(), HistoryWords.RenamedGroup, "name");
-        _groupNameDraft = null;
+        _groupNameProblem = SoundboardGroups.Rename(Studio, boardId, groupId, name);
+        if (_groupNameProblem is null) _groupNameDraft = null;
     }
 
     private void ChangeGroupParent(string boardId, string groupId, string? parentId)

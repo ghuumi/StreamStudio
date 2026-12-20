@@ -1,4 +1,5 @@
 using StreamStudio.Core.Sounds;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Storage;
 
@@ -25,6 +26,29 @@ public sealed class SoundboardGroupsTests
         Assert.Equal(SoundboardGroups.GroupNotFound, SoundboardGroups.Create(studio, "b", "Missing", "gone").Problem);
         Assert.Equal(SoundboardGroups.BoardNotFound, SoundboardGroups.Create(studio, "gone", "New").Problem);
         Assert.Equal(2, studio.Current.Soundboards[0].Groups.Count);
+    }
+
+    [Fact]
+    public void Rename_rechecks_board_wide_uniqueness_inside_the_update()
+    {
+        var state = new StudioState
+        {
+            Soundboards =
+            [
+                new Soundboard
+                {
+                    Id = "b",
+                    Groups = [new SoundGroup { Id = "first", Name = "First" }, new SoundGroup { Id = "second", Name = "Second" }],
+                },
+            ],
+        };
+        var studio = new RacingStudio(state);
+
+        Assert.Equal(SoundboardGroups.GroupNameTaken, SoundboardGroups.Rename(studio, "b", "first", " RACE "));
+        Assert.Equal("First", studio.Current.Soundboards[0].Groups.Single(g => g.Id == "first").Name);
+        Assert.Equal("RACE", studio.Current.Soundboards[0].Groups.Single(g => g.Id == "racer").Name);
+        Assert.Null(SoundboardGroups.Rename(studio, "b", "first", " Updated "));
+        Assert.Equal("Updated", studio.Current.Soundboards[0].Groups.Single(g => g.Id == "first").Name);
     }
 
     [Fact]
@@ -178,4 +202,42 @@ public sealed class SoundboardGroupsTests
             new SoundGroup { Id = "s", Name = "Sarcastic", ParentId = "t" },
         ],
     };
+
+    private sealed class RacingStudio(StudioState initial) : IStudioService
+    {
+        private readonly InMemoryStudio _inner = new(initial);
+        private bool _race = true;
+
+        public StudioState Current => _inner.Current;
+        public string? LoadWarning => null;
+        public bool HasListeners => _inner.HasListeners;
+        public event EventHandler<StudioChangedEventArgs>? Changed
+        {
+            add => _inner.Changed += value;
+            remove => _inner.Changed -= value;
+        }
+
+        event EventHandler? StreamStudio.Core.Common.INotifyChanged.Changed
+        {
+            add => ((StreamStudio.Core.Common.INotifyChanged)_inner).Changed += value;
+            remove => ((StreamStudio.Core.Common.INotifyChanged)_inner).Changed -= value;
+        }
+
+        public StudioState Update(string area, Action<StudioState> mutate) => Update(area, mutate, null);
+
+        public StudioState Update(string area, Action<StudioState> mutate, string? description, string? mergeKey = null)
+        {
+            if (_race)
+            {
+                _race = false;
+                _inner.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.Add(new SoundGroup { Id = "racer", Name = "RACE" }));
+            }
+
+            return _inner.Update(area, mutate, description, mergeKey);
+        }
+
+        StudioState IStateStore<StudioState>.Update(Action<StudioState> mutate) => Update(StudioAreas.All, mutate);
+
+        public Task<bool> FlushAndConfirmAsync() => _inner.FlushAndConfirmAsync();
+    }
 }
