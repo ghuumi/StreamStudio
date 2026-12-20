@@ -281,6 +281,51 @@ public sealed class StreamRecordingTests
         }
     }
 
+    [Fact]
+    public async Task A_clip_waits_for_the_recording_to_flush_before_freezing_its_tail()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "test-runs", "stream-clip-flush-" + Guid.NewGuid().ToString("N"));
+        var recording = Recording(40);
+        var lastOffset = (int)recording.Fragments[^1].Offset;
+        var launcher = new ClipTitleLauncher(recording.Bytes[..lastOffset], delayedStop: true);
+        StreamRecording? recorder = null;
+        Task<StreamClipResult>? clipping = null;
+        Task? stopping = null;
+        try
+        {
+            var paths = AppPaths.ForRoot(root);
+            var settings = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+            recorder = new StreamRecording(settings, new ReadyTools(), paths, new SecretMasker(),
+                NullLogger<StreamRecording>.Instance, launcher: launcher, time: new FakeTimeProvider());
+            await recorder.StartAsync("rtmp://127.0.0.1/live", CancellationToken.None);
+            await WaitForPhaseAsync(recorder, StreamRecordingPhase.Recording);
+            clipping = recorder.ClipAsync();
+            await WaitForAsync(() => recorder.Status.MakingClip);
+            stopping = recorder.StopAsync();
+            await launcher.Capture!.StopRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAny(launcher.NormalizationStarted.Task, Task.Delay(200));
+            Assert.False(launcher.NormalizationStarted.Task.IsCompleted);
+
+            await using (var file = new FileStream(recorder.Status.FilePath!, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                await file.WriteAsync(recording.Bytes.AsMemory(lastOffset));
+            launcher.Capture.Finish();
+            await stopping;
+            await launcher.NormalizationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(recording.Expected(Enumerable.Range(0, 40)), launcher.NormalizedInput);
+            launcher.ReleaseNormalization();
+            Assert.True((await clipping).Success);
+        }
+        finally
+        {
+            launcher.Capture?.Finish();
+            launcher.ReleaseNormalization();
+            if (stopping is not null) await stopping;
+            if (recorder is not null) await recorder.StopAsync();
+            if (clipping is not null) await clipping;
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     [Theory]
     [InlineData("tkhd")]
     [InlineData("mdhd")]
@@ -488,12 +533,14 @@ public sealed class StreamRecordingTests
         byte[] recording,
         string clipDuration = "1",
         TimeSpan? initialMediaPosition = null,
-        TimeSpan? mediaPositionOnQuit = null) : IProcessLauncher
+        TimeSpan? mediaPositionOnQuit = null,
+        bool delayedStop = false) : IProcessLauncher
     {
         private readonly TaskCompletionSource _normalization = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource NormalizationStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string[]? EncodeArguments { get; private set; }
-        private HeldCapture? _capture;
+        public byte[]? NormalizedInput { get; private set; }
+        public HeldCapture? Capture { get; private set; }
 
         public IChildProcess Start(string fileName, IEnumerable<string> arguments, string workingDirectory)
         {
@@ -501,11 +548,15 @@ public sealed class StreamRecordingTests
             if (args.Contains("-progress"))
             {
                 File.WriteAllBytes(args[^1], recording);
-                return _capture = new HeldCapture(initialMediaPosition ?? TimeSpan.FromSeconds(1), mediaPositionOnQuit);
+                return Capture = new HeldCapture(
+                    initialMediaPosition ?? TimeSpan.FromSeconds(1),
+                    mediaPositionOnQuit,
+                    delayedStop);
             }
 
             if (args.Contains("-avoid_negative_ts"))
             {
+                NormalizedInput = File.ReadAllBytes(args[Array.IndexOf(args, "-i") + 1]);
                 File.WriteAllBytes(args[^1], [1]);
                 NormalizationStarted.TrySetResult();
                 return new ScriptedClipProcess(string.Empty, _normalization.Task);
@@ -521,13 +572,14 @@ public sealed class StreamRecordingTests
 
         public void ReleaseNormalization() => _normalization.TrySetResult();
         public Task PublishProgressAsync(TimeSpan position) =>
-            (_capture ?? throw new InvalidOperationException("Recording has not started.")).PublishProgressAsync(position);
+            (Capture ?? throw new InvalidOperationException("Recording has not started.")).PublishProgressAsync(position);
     }
 
     private sealed class HeldCapture : IChildProcess
     {
         private readonly TaskCompletionSource _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ProgressOutput _progress = new();
+        public TaskCompletionSource StopRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Id => 1;
         public int ExitCode => 0;
         public bool HasExited => _exit.Task.IsCompleted;
@@ -536,9 +588,11 @@ public sealed class StreamRecordingTests
         public StreamWriter StandardInput { get; }
         public Process? InnerProcess => null;
         private readonly TimeSpan? _mediaPositionOnQuit;
-        public HeldCapture(TimeSpan initialPosition, TimeSpan? mediaPositionOnQuit = null)
+        private readonly bool _delayedStop;
+        public HeldCapture(TimeSpan initialPosition, TimeSpan? mediaPositionOnQuit = null, bool delayedStop = false)
         {
             _mediaPositionOnQuit = mediaPositionOnQuit;
+            _delayedStop = delayedStop;
             StandardOutput = new StreamReader(_progress);
             StandardInput = new QuitWriter(this);
             PublishProgress(initialPosition);
@@ -553,7 +607,7 @@ public sealed class StreamRecordingTests
             var line = Encoding.UTF8.GetBytes($"out_time_us={(long)position.TotalMicroseconds}\n");
             return _progress.PublishAsync(line);
         }
-        private void Finish()
+        public void Finish()
         {
             _exit.TrySetResult();
             _progress.Dispose();
@@ -561,7 +615,8 @@ public sealed class StreamRecordingTests
         private void Quit()
         {
             if (_mediaPositionOnQuit is { } position) PublishProgress(position);
-            Finish();
+            StopRequested.TrySetResult();
+            if (!_delayedStop) Finish();
         }
         public Task WaitForExitAsync(CancellationToken cancellationToken) => _exit.Task.WaitAsync(cancellationToken);
         public void Kill(bool entireProcessTree) => Finish();

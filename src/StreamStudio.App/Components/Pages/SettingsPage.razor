@@ -141,7 +141,10 @@ FORM: Established settings-grid extension; no new visual world or page structure
                 <h2 class="ss-card-title" id="settings-clips-title">Clips</h2>
                 <p class="ss-muted">Choose what is saved around the moment you press Clip or say your phrase.</p>
             </div>
-            <span class="clip-total" aria-live="polite"><strong>@Model.ClipLength</strong> total</span>
+            @if (state.ClipWindowProblem is null)
+            {
+                <span class="clip-total" aria-live="polite"><strong>@Model.ClipLength</strong> total</span>
+            }
         </div>
 
         <div class="clip-window">
@@ -177,7 +180,7 @@ FORM: Established settings-grid extension; no new visual world or page structure
                 <span class="ss-muted">Keep recording from here</span>
             </div>
         </div>
-        <p id="clip-window-hint" class="ss-muted clip-window-hint" aria-live="polite">@Model.ClipWindowHint</p>
+        <p id="clip-window-hint" class="ss-muted clip-window-hint" aria-live="polite">@(state.ClipWindowProblem is null ? Model.ClipWindowHint : null)</p>
         <p class="ss-muted">Clips need <strong>Record every stream</strong> turned on before you go live. Your full recording stays untouched.</p>
         @if (state.ClipWindowProblem is not null)
         {

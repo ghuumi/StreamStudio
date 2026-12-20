@@ -454,11 +454,12 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
         var recording = _settings.Current.StreamRecording;
-        var changed = recording.ClipSecondsBefore != _savedClipSecondsBefore
-            || recording.ClipSecondsAfter != _savedClipSecondsAfter;
-        if (changed)
+        lock (Gate)
         {
-            lock (Gate)
+            if (IsClosed) return;
+            var changed = recording.ClipSecondsBefore != _savedClipSecondsBefore
+                || recording.ClipSecondsAfter != _savedClipSecondsAfter;
+            if (changed)
             {
                 _savedClipSecondsBefore = recording.ClipSecondsBefore;
                 _savedClipSecondsAfter = recording.ClipSecondsAfter;
@@ -470,7 +471,6 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
                 });
             }
         }
-
         RaiseChanged();
     }
 
