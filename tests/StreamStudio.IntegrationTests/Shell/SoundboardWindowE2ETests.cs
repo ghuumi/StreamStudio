@@ -127,6 +127,40 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
     }
 
     [Fact(Timeout = 600000)]
+    public async Task DroppingAGroupOnASoundTileMovesItIntoThatSoundsGroup()
+    {
+        await RunAppAsync(SkipReason, () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+            var state = StudioState.CreateDefault();
+            var board = state.Soundboards[0];
+            board.Groups = [new SoundGroup { Id = "target", Name = "Target" }, new SoundGroup { Id = "source", Name = "Source" }];
+            board.Sounds =
+            [
+                new SoundItem { Id = "first", Name = "First", GroupId = "target" },
+                new SoundItem { Id = "second", Name = "Second", GroupId = "target" },
+                new SoundItem { Id = "unassigned", Name = "Unassigned sound" },
+            ];
+            JsonFile.Save(Paths.StudioFile, state);
+        }, async ct =>
+        {
+            await NavigateAsync("/soundboard");
+            await WaitForAsync("() => !!document.querySelector('.sound-group[data-item-id=\"target\"] summary')", TimeSpan.FromSeconds(30), "the target group", ct);
+            await Page.Locator(".sound-group[data-item-id='target'] > details > summary").ClickAsync();
+            await WaitForAsync("() => !!document.querySelector('.sound-tile-wrap[data-item-id=\"first\"]')", TimeSpan.FromSeconds(10), "the group's sounds", ct);
+
+            await Page.Locator(".sound-tile-wrap[data-item-id='second']").DragToAsync(Page.Locator(".sound-tile-wrap[data-item-id='first']"));
+            await WaitForAsync("() => document.querySelector('.sound-group[data-item-id=\"target\"] .sound-tile-wrap')?.dataset.itemId === 'second'", TimeSpan.FromSeconds(10), "the reordered sound", ct);
+
+            await Page.Locator(".sound-group[data-item-id='source'] > details > summary").DragToAsync(Page.Locator(".sound-tile-wrap[data-item-id='first']"));
+            await WaitForAsync("() => !!document.querySelector('.sound-group[data-item-id=\"target\"] .group-content .sound-group[data-item-id=\"source\"]')", TimeSpan.FromSeconds(10), "the nested group", ct);
+
+            await Page.Locator(".sound-group[data-item-id='source'] > details > summary").DragToAsync(Page.Locator(".sound-tile-wrap[data-item-id='unassigned']"));
+            await WaitForAsync("() => !document.querySelector('.sound-group[data-item-id=\"target\"] .group-content .sound-group[data-item-id=\"source\"]') && !!document.querySelector('.sound-group[data-item-id=\"source\"]')", TimeSpan.FromSeconds(10), "the group back at the root", ct);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 600000)]
     public async Task OpensAgainWhereSheLeftItWhenItWasOpenAsStreamStudioQuit()
     {
         E2ENative.Box main = default;

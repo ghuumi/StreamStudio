@@ -174,8 +174,11 @@ public static class SoundboardGroups
     {
         var groups = board.Groups.ToDictionary(g => g.Id, StringComparer.Ordinal);
         foreach (var group in board.Groups)
+            if (string.IsNullOrWhiteSpace(group.ParentId) || !groups.ContainsKey(group.ParentId))
+                group.ParentId = null;
+
+        foreach (var group in board.Groups)
         {
-            if (string.IsNullOrWhiteSpace(group.ParentId)) { group.ParentId = null; continue; }
             var seen = new HashSet<string>(StringComparer.Ordinal) { group.Id };
             var parent = group.ParentId;
             while (parent is not null && groups.TryGetValue(parent, out var next))
@@ -183,8 +186,6 @@ public static class SoundboardGroups
                 if (!seen.Add(parent)) { group.ParentId = null; break; }
                 parent = next.ParentId;
             }
-
-            if (parent is not null && !groups.ContainsKey(parent)) group.ParentId = null;
         }
     }
 }

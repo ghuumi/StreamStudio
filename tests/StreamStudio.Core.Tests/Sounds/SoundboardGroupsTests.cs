@@ -108,6 +108,27 @@ public sealed class SoundboardGroupsTests
         Assert.Equal(["a", "b", "c", "d"], SoundboardGroups.Ordered(board).Select(g => g.Group.Id));
     }
 
+    [Theory]
+    [InlineData(true, "missing")]
+    [InlineData(false, "missing")]
+    [InlineData(true, " ")]
+    [InlineData(false, " ")]
+    public void Missing_parent_is_repaired_without_detaching_valid_descendants(bool childFirst, string invalidParent)
+    {
+        var parent = new SoundGroup { Id = "parent", ParentId = invalidParent };
+        var child = new SoundGroup { Id = "child", ParentId = "parent" };
+        var grandchild = new SoundGroup { Id = "grandchild", ParentId = "child" };
+        var board = new Soundboard { Groups = childFirst ? [grandchild, child, parent] : [parent, child, grandchild] };
+
+        SoundboardGroups.Normalize(board);
+        SoundboardGroups.Normalize(board);
+
+        Assert.Null(parent.ParentId);
+        Assert.Equal("parent", child.ParentId);
+        Assert.Equal("child", grandchild.ParentId);
+        Assert.Equal(["parent", "child", "grandchild"], SoundboardGroups.Ordered(board).Select(item => item.Group.Id));
+    }
+
     private static Soundboard Board() => new()
     {
         Id = "b",

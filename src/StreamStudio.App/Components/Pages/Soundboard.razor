@@ -320,6 +320,7 @@
     private void EndDrag() { _draggedSoundId = null; _draggedGroupId = null; }
     private void DropDraggedSound(string boardId, string? groupId, string? beforeSoundId = null)
     {
+        if (_draggedGroupId is not null) { DropDraggedGroup(boardId, groupId); return; }
         var soundId = _draggedSoundId;
         EndDrag();
         var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);

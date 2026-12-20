@@ -21,6 +21,41 @@ namespace StreamStudio.IntegrationTests.Shell;
 public sealed class SoundboardUiTests
 {
     [Fact]
+    public void Dropping_on_a_sound_tile_routes_groups_and_sounds_to_their_destinations()
+    {
+        var board = new Soundboard
+        {
+            Id = "b",
+            Groups = [new SoundGroup { Id = "target" }, new SoundGroup { Id = "source" }],
+            Sounds =
+            [
+                new SoundItem { Id = "first", GroupId = "target" },
+                new SoundItem { Id = "second", GroupId = "target" },
+                new SoundItem { Id = "unassigned" },
+            ],
+        };
+        var studio = new InMemoryStudio(new StudioState { Soundboards = [board] });
+        var page = new StreamStudio.App.Components.Pages.Soundboard();
+        var type = page.GetType();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        type.GetProperty("Studio", flags)!.SetValue(page, studio);
+
+        void Call(string method, params object?[] args) => type.GetMethod(method, flags)!.Invoke(page, args);
+
+        Call("StartSoundDrag", "second");
+        Call("DropDraggedSound", "b", "target", "first");
+        Assert.Equal(["second", "first"], studio.Current.Soundboards[0].Sounds.Where(s => s.GroupId == "target").Select(s => s.Id));
+
+        Call("StartGroupDrag", "source");
+        Call("DropDraggedSound", "b", "target", "first");
+        Assert.Equal("target", studio.Current.Soundboards[0].Groups.Single(g => g.Id == "source").ParentId);
+
+        Call("StartGroupDrag", "source");
+        Call("DropDraggedSound", "b", null, "unassigned");
+        Assert.Null(studio.Current.Soundboards[0].Groups.Single(g => g.Id == "source").ParentId);
+    }
+
+    [Fact]
     public void The_native_naming_dialog_refuses_a_duplicate_before_create_is_available()
     {
         using var thread = new UiThread();
