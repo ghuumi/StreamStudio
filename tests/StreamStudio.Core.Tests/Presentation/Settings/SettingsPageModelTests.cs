@@ -245,6 +245,110 @@ public sealed class SettingsPageModelTests
     }
 
     [Fact]
+    public void Clip_controls_save_valid_windows_and_phrases_and_keep_bad_entries_visible()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("75");
+        rig.Model.SetClipSecondsAfter("25");
+        rig.Model.SetVoiceClipPhrase("  save   this moment ");
+        rig.Model.SetVoiceClips(true);
+
+        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(25, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal("save this moment", rig.Settings.Current.StreamRecording.VoiceClipPhrase);
+        Assert.True(rig.Settings.Current.StreamRecording.VoiceClips);
+        Assert.Equal("1 minute 40 seconds", rig.Model.ClipLength);
+        Assert.Equal(
+            [HistoryWords.ChangedClipWindow, HistoryWords.ChangedClipWindow, HistoryWords.ChangedClipPhrase, HistoryWords.ChangedRecordingVoiceClips],
+            rig.Settings.Descriptions);
+
+        rig.Model.SetClipSecondsBefore("300");
+        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal("300", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal(SettingsPageWords.ClipWindowTooLong, rig.Model.State.ClipWindowProblem);
+
+        rig.Model.SetVoiceClipPhrase(" ");
+        Assert.Equal("save this moment", rig.Settings.Current.StreamRecording.VoiceClipPhrase);
+        Assert.Equal(SettingsPageWords.ClipPhraseProblem, rig.Model.State.ClipPhraseProblem);
+
+        rig.Model.SetClipSecondsAfter("0");
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(0, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal("300", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal("0", rig.Model.State.ClipSecondsAfterDraft);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+
+        rig.Model.SetClipSecondsBefore("0");
+        Assert.Equal(SettingsPageWords.ClipWindowEmpty, rig.Model.State.ClipWindowProblem);
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(0, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+    }
+
+    [Fact]
+    public void A_rejected_before_value_commits_with_the_next_valid_after_value()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("300");
+
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal(SettingsPageWords.ClipWindowTooLong, rig.Model.State.ClipWindowProblem);
+        Assert.Equal(0, rig.Settings.Updates);
+
+        rig.Model.SetClipSecondsAfter("0");
+
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(0, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal("300", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal("0", rig.Model.State.ClipSecondsAfterDraft);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+        Assert.Equal([HistoryWords.ChangedClipWindow], rig.Settings.Descriptions);
+    }
+
+    [Fact]
+    public void Clip_drafts_keep_invalid_and_empty_text_without_saving_an_unchanged_window()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("");
+        Assert.Equal("", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal(SettingsPageWords.ClipSecondsProblem, rig.Model.State.ClipWindowProblem);
+
+        rig.Model.SetClipSecondsAfter("60");
+        Assert.Equal(SettingsPageWords.ClipSecondsProblem, rig.Model.State.ClipWindowProblem);
+        Assert.Equal(0, rig.Settings.Updates);
+
+        rig.Model.SetClipSecondsBefore("60");
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+        Assert.Equal(0, rig.Settings.Updates);
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+    }
+
+    [Fact]
+    public void Clip_drafts_follow_external_window_changes_but_survive_unrelated_changes()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("300");
+        rig.Settings.Update(s => s.Theme = ThemePreference.Dark, HistoryWords.ChangedTheme);
+        Assert.Equal("300", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal(SettingsPageWords.ClipWindowTooLong, rig.Model.State.ClipWindowProblem);
+
+        rig.Settings.Update(s =>
+        {
+            s.StreamRecording.ClipSecondsBefore = 90;
+            s.StreamRecording.ClipSecondsAfter = 30;
+        }, HistoryWords.ChangedClipWindow);
+
+        Assert.Equal("90", rig.Model.State.ClipSecondsBeforeDraft);
+        Assert.Equal("30", rig.Model.State.ClipSecondsAfterDraft);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+    }
+
+    [Fact]
     public void Every_sentence_in_SettingsPageWords_is_plain_words()
     {
         string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];

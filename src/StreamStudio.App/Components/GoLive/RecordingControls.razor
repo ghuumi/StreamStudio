@@ -68,19 +68,20 @@
     }
     <label class="recording-switch">
         <input type="checkbox" checked="@Settings.Current.StreamRecording.VoiceClips" @onchange="SetVoice" />
-        Save a clip when I say "CLIP THAT"
+        Save a clip when I say "@Settings.Current.StreamRecording.VoiceClipPhrase"
     </label>
     <p class="ss-muted">Uses your default Windows microphone only while recording. Your voice stays on this PC.</p>
     <div class="recording-actions">
         <FluentButton Appearance="Appearance.Outline" Disabled="@(Recording.Status.Phase != StreamRecordingPhase.Recording || Recording.Status.MakingClip)" OnClick="SaveClipAsync">
-            @(Recording.Status.MakingClip ? "Saving clip..." : "Save last 5 minutes")
+            @(Recording.Status.MakingClip ? "Saving clip..." : "Save clip")
         </FluentButton>
+        <a href="/settings#clip-settings">Clip settings</a>
         <a href="/recordings">Editing</a>
     </div>
     <span role="status">@StatusText</span>
     @if (Voice.Status.Listening)
     {
-        <span class="ss-muted" role="status">Listening for "CLIP THAT"</span>
+        <span class="ss-muted" role="status">Listening for "@Settings.Current.StreamRecording.VoiceClipPhrase"</span>
     }
     @if (Recording.Status.LastClipPath is not null && !Recording.Status.MakingClip)
     {

@@ -26,6 +26,8 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
     private bool _failed;
     private volatile bool _recognitionLost;
     private volatile string? _clipProblem;
+    private string? _configuredPhrase;
+    private string? _listeningPhrase;
     private int _pendingClip;
 
     public VoiceClipStatus Status => Volatile.Read(ref _status);
@@ -53,14 +55,24 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
         {
             var wanted = settings.Current.StreamRecording.VoiceClips
                 && recording.Status.Phase == StreamRecordingPhase.Recording;
+            var phrase = StreamRecordingSettings.VoiceClipPhraseOrDefault(settings.Current.StreamRecording.VoiceClipPhrase);
             if (!wanted)
             {
                 StopListening();
+                _configuredPhrase = null;
                 _failed = false;
                 _recognitionLost = false;
                 _clipProblem = null;
                 Set(new());
                 continue;
+            }
+            if (!string.Equals(_configuredPhrase, phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                StopListening();
+                _configuredPhrase = phrase;
+                _failed = false;
+                _recognitionLost = false;
+                _clipProblem = null;
             }
             if (_recognitionLost)
             {
@@ -83,11 +95,12 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
                 if (recognizer is null)
                     throw new InvalidOperationException("No English speech recognizer is installed.");
                 _speech = new SpeechRecognitionEngine(recognizer);
-                var phrase = new GrammarBuilder("clip that") { Culture = recognizer.Culture };
-                _speech.LoadGrammar(new Grammar(phrase));
+                var grammar = new GrammarBuilder(phrase) { Culture = recognizer.Culture };
+                _speech.LoadGrammar(new Grammar(grammar));
                 _speech.SetInputToDefaultAudioDevice();
                 _speech.SpeechRecognized += OnRecognized;
                 _speech.RecognizeCompleted += OnRecognitionEnded;
+                _listeningPhrase = phrase;
                 _speech.RecognizeAsync(RecognizeMode.Multiple);
                 Set(new(true));
             }
@@ -96,7 +109,7 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
                 StopListening();
                 _failed = true;
                 logger.LogWarning(ex, "Local clip voice recognition could not start");
-                Set(new(false, "Voice clipping could not start. Check your default microphone and install English speech recognition in Windows Settings. You can still use Save last 5 minutes."));
+                Set(new(false, "Voice clipping could not start. Check your default microphone and install English speech recognition in Windows Settings. The clip button still works."));
             }
         }
     }
@@ -104,7 +117,7 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
     private void OnRecognized(object? sender, SpeechRecognizedEventArgs e)
     {
         if (!Status.Listening || !settings.Current.StreamRecording.VoiceClips || recording.Status.MakingClip
-            || !ClipPhrase.Matches(e.Result.Text, e.Result.Confidence)
+            || !ClipPhrase.Matches(e.Result.Text, _listeningPhrase, e.Result.Confidence)
             || Interlocked.CompareExchange(ref _pendingClip, 1, 0) != 0) return;
         _triggers.Writer.TryWrite(true);
     }
@@ -139,6 +152,7 @@ internal sealed class VoiceClips(ISettingsService settings, IStreamRecording rec
         speech.SpeechRecognized -= OnRecognized;
         speech.RecognizeCompleted -= OnRecognitionEnded;
         speech.Dispose();
+        _listeningPhrase = null;
     }
 
     private void Set(VoiceClipStatus status)
