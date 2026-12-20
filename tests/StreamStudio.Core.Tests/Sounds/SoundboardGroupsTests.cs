@@ -118,7 +118,9 @@ public sealed class SoundboardGroupsTests
         var parent = new SoundGroup { Id = "parent", ParentId = invalidParent };
         var child = new SoundGroup { Id = "child", ParentId = "parent" };
         var grandchild = new SoundGroup { Id = "grandchild", ParentId = "child" };
-        var board = new Soundboard { Groups = childFirst ? [grandchild, child, parent] : [parent, child, grandchild] };
+        var orphan = new SoundGroup { Id = "orphan", ParentId = "missing" };
+        var blank = new SoundGroup { Id = "blank", ParentId = " " };
+        var board = new Soundboard { Groups = childFirst ? [grandchild, child, parent, orphan, blank] : [parent, child, grandchild, orphan, blank] };
 
         SoundboardGroups.Normalize(board);
         SoundboardGroups.Normalize(board);
@@ -126,7 +128,43 @@ public sealed class SoundboardGroupsTests
         Assert.Null(parent.ParentId);
         Assert.Equal("parent", child.ParentId);
         Assert.Equal("child", grandchild.ParentId);
-        Assert.Equal(["parent", "child", "grandchild"], SoundboardGroups.Ordered(board).Select(item => item.Group.Id));
+        Assert.Null(orphan.ParentId);
+        Assert.Null(blank.ParentId);
+        Assert.Equal(["parent", "child", "grandchild", "orphan", "blank"], SoundboardGroups.Ordered(board).Select(g => g.Group.Id));
+        Assert.Equal([0, 1, 2, 0, 0], SoundboardGroups.Ordered(board).Select(g => g.Depth));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cycles_are_broken_at_a_cycle_member_without_losing_descendants_in_either_saved_order(bool descendantsFirst)
+    {
+        var a = new SoundGroup { Id = "a", ParentId = "c" };
+        var b = new SoundGroup { Id = "b", ParentId = "a" };
+        var c = new SoundGroup { Id = "c", ParentId = "b" };
+        var child = new SoundGroup { Id = "child", ParentId = "b" };
+        var grandchild = new SoundGroup { Id = "grandchild", ParentId = "child" };
+        var self = new SoundGroup { Id = "self", ParentId = "self" };
+        var selfChild = new SoundGroup { Id = "self-child", ParentId = "self" };
+        var board = new Soundboard
+        {
+            Id = "b",
+            Groups = descendantsFirst ? [grandchild, child, selfChild, a, b, c, self] : [a, b, c, self, child, grandchild, selfChild],
+        };
+
+        SoundboardGroups.Normalize(board);
+
+        Assert.Null(a.ParentId);
+        Assert.Equal("a", b.ParentId);
+        Assert.Equal("b", c.ParentId);
+        Assert.Equal("b", child.ParentId);
+        Assert.Equal("child", grandchild.ParentId);
+        Assert.Null(self.ParentId);
+        Assert.Equal("self", selfChild.ParentId);
+        var ordered = SoundboardGroups.Ordered(board).ToArray();
+        Assert.Equal(descendantsFirst ? ["a", "b", "child", "grandchild", "c", "self", "self-child"] : ["a", "b", "c", "child", "grandchild", "self", "self-child"],
+            ordered.Select(g => g.Group.Id));
+        Assert.Equal(descendantsFirst ? [0, 1, 2, 3, 2, 0, 1] : [0, 1, 2, 2, 3, 0, 1], ordered.Select(g => g.Depth));
     }
 
     private static Soundboard Board() => new()

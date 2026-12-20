@@ -17,7 +17,7 @@ Each page lists tracked files by folder. Notes come from source summaries, decla
 - [src/StreamStudio.StorageBuddy.Core](src-StreamStudio.StorageBuddy.Core.md) (7 files)
 - [tests/StreamStudio.Core.Tests](tests-StreamStudio.Core.Tests.md) (336 files)
 - [tests/StreamStudio.Engine.Tests](tests-StreamStudio.Engine.Tests.md) (54 files)
-- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (82 files)
+- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (83 files)
 - [tests/StreamStudio.Overlay.Tests](tests-StreamStudio.Overlay.Tests.md) (5 files)
 - [tests/StreamStudio.StorageBuddy.Tests](tests-StreamStudio.StorageBuddy.Tests.md) (4 files)
 - [tests/StreamStudio.TestGame](tests-StreamStudio.TestGame.md) (2 files)

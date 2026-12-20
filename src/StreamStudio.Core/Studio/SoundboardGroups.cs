@@ -179,11 +179,17 @@ public static class SoundboardGroups
 
         foreach (var group in board.Groups)
         {
+            if (group.ParentId is null) continue;
             var seen = new HashSet<string>(StringComparer.Ordinal) { group.Id };
             var parent = group.ParentId;
             while (parent is not null && groups.TryGetValue(parent, out var next))
             {
-                if (!seen.Add(parent)) { group.ParentId = null; break; }
+                if (!seen.Add(parent))
+                {
+                    // A descendant can reach a cycle, but only a member may lose its own parent.
+                    if (parent == group.Id) group.ParentId = null;
+                    break;
+                }
                 parent = next.ParentId;
             }
         }
