@@ -41,6 +41,7 @@ public sealed class CloudSyncService(
     IStudioStateProvider? studio = null) : ICloudLibrarySync
 {
     private const string RenameDeferred = "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+    private const string SharedName = "This sound shares a file with another sound, so the cloud library uses the original sound's name.";
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (string Name, string? SoundName)> _renames = new(StringComparer.OrdinalIgnoreCase);
@@ -124,22 +125,13 @@ public sealed class CloudSyncService(
     /// canonical while it remains; aliases never rename the shared file. An unsent sound gets its name on the next send.</summary>
     public async Task<string?> RenameSoundAsync(string mediaId, string name, CancellationToken cancellationToken = default)
     {
-        string? result = null;
-        var ran = await RunAsync(pausesWhenLive: true, token => RenameCoreAsync(mediaId, name, value => result = value, token), cancellationToken);
-        if (!ran)
-        {
-            return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
-        }
-        return result ?? Status.Message;
-    }
-
-    private async Task<string?> RenameCoreAsync(string mediaId, string name, Action<string?> completed, CancellationToken cancellationToken)
-    {
         var path = media.GetPath(mediaId);
         if (path is null) return null;
         var sound = SoundFor(path);
         if (sound is not null) journal.RememberSound(path, sound.Id);
-        if (sound is not null && SoundsFor(path).Any(s => s.Id != sound.Id && s.Name == name && sound.Name != name)) return null;
+        var shared = sound is not null && SoundsFor(path).Any(s => s.Id != sound.Id);
+        var alias = shared && sound!.Name != name;
+        if (sound is not null) name = sound.Name;
         lock (_gate)
         {
             _renames[path] = (name, sound?.Name);
@@ -147,7 +139,7 @@ public sealed class CloudSyncService(
         }
 
         var result = RenameDeferred;
-        await RunAsync(pausesWhenLive: true, async token =>
+        var ran = await RunAsync(pausesWhenLive: true, async token =>
         {
             if (journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null })
             {
@@ -156,8 +148,11 @@ public sealed class CloudSyncService(
             }
             result = await RenameCoreAsync(path, token);
             return result;
-        }, cancellationToken, wait: true);
-        return result is null ? null : journal.Find(path) is { State: CloudSyncState.Sent, AssetId: not null } ? RenameDeferred : null;
+        }, cancellationToken);
+        if (!ran) return RenameDeferred;
+        if (result is null) return alias ? SharedName : null;
+        if (journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null }) return null;
+        return activity.Busy != StudioBusy.Nothing ? Status.Message ?? RenameDeferred : RenameDeferred;
     }
 
     /// <summary>Brings back library files that aren't on this PC yet. Anything that doesn't pass the usual checks stays in the library only.
@@ -168,10 +163,9 @@ public sealed class CloudSyncService(
 
     // The one place that runs a piece of work: one at a time, from a clean status, and (for work that reads or writes this PC's
     // media) not started while a stream or a recording is running, and stopped if one starts.
-    private async Task<bool> RunAsync(bool pausesWhenLive, Func<CancellationToken, Task<string?>> work, CancellationToken cancellationToken, bool wait = false)
+    private async Task<bool> RunAsync(bool pausesWhenLive, Func<CancellationToken, Task<string?>> work, CancellationToken cancellationToken)
     {
-        if (wait) await _busy.WaitAsync(cancellationToken);
-        else if (!await _busy.WaitAsync(0, cancellationToken)) return false;
+        if (!await _busy.WaitAsync(0, cancellationToken)) return false;
         try
         {
             var live = activity.Busy;
@@ -439,7 +433,10 @@ public sealed class CloudSyncService(
             var latest = journal.Find(path);
             if (latest is { State: CloudSyncState.Sent, AssetId: not null })
                 journal.SetUpload(latest with { Name = asset.Name });
-            return asset.Name == candidate.Name ? null : RenameDeferred;
+            var current = SoundFor(path);
+            if (asset.Name != candidate.Name || current is not null && Named(candidate, current.Name).Name != candidate.Name)
+                return RenameDeferred;
+            return null;
         }
         catch (CloudLibraryException ex)
         {

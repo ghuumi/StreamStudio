@@ -2112,7 +2112,7 @@ exactly what the overlay shows.
   older recordings can only be adjusted within the audio they already kept. A sound's name is also its
   file name; renaming it updates the cloud library copy when it has already been sent, or uses the new
   name the next time it is sent. If several sounds share the same media file, one cloud name is used
-  for that shared media; it is chosen deterministically by sound ID, not by board order, so renaming
+  for that shared media; the first sound remains the original while it is still on a board, so renaming
   an alias does not overwrite it. Reordering does not change that selection; the selected sound's
   current name is reconciled when a sync run is available. While a stream or recording is active,
   or while another sync is running, a rename may be deferred until the next send.
