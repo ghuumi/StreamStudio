@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
+using StreamStudio.App.Recording;
+using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
@@ -27,6 +29,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
 
     private const string PlayingTag = "playing";
     private const string SoundDragFormat = "StreamStudio.Soundboard.Sound";
+    private const string GroupDragFormat = "StreamStudio.Soundboard.Group";
     private const int ShadeCacheLimit = 64;
 
     private static readonly FontFamily EmojiFont = new("Segoe UI Emoji");
@@ -41,20 +44,22 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private readonly Dictionary<string, (Brush Fill, Brush Border)> _shades = new(StringComparer.Ordinal);
     private readonly HashSet<string> _openGroups = new(StringComparer.Ordinal);
     private readonly List<Button> _visibleSoundButtons = [];
+    private readonly List<Button> _visibleGroupHeaders = [];
+    private readonly List<Border> _groupDropEnds = [];
     private readonly Style _toolButton;
     private readonly Style _accentButton;
-    private readonly Style _recordingButton;
     private readonly Style _soundButton;
     private long _renders;
     private int _plays;
     private SoundboardWindowView? _shown;
     private Button? _playing;
-    private Button? _soundDragSource;
-    private Point _soundDragStart;
-    private string? _soundDragId;
+    private Button? _dragSource;
+    private Point _dragStart;
+    private (string Format, string Id)? _dragItem;
     private string? _suppressSoundClick;
+    private string? _suppressGroupClick;
     private bool _unassignedOpen = true;
-    private bool _recordActionBusy;
+    private bool _draggingGroup;
 
     public GameSoundboardWindow(SoundboardWindowModel model, ISettingsService settings, ILogger logger)
         : base(settings, logger, "soundboard window")
@@ -65,7 +70,6 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         InitializeComponent();
         _toolButton = (Style)Resources["ToolButton"];
         _accentButton = (Style)Resources["AccentButton"];
-        _recordingButton = (Style)Resources["RecordingButton"];
         _soundButton = (Style)Resources["SoundButton"];
         TitleText.Text = SoundboardWindowPresenter.Title;
         StopAllText.Text = SoundboardWindowPresenter.StopAllLabel;
@@ -75,6 +79,10 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         SoundButtons.AllowDrop = true;
         SoundButtons.DragOver += (_, e) => AcceptSoundDrag(e);
         SoundButtons.Drop += (_, e) => DropSound(e, null, null);
+        SoundGroups.AllowDrop = true;
+        SoundGroups.DragOver += (_, e) => AcceptGroupDrag(e, null);
+        SoundGroups.Drop += (_, e) => DropGroup(e, null, null);
+        MakeGroupEnd(GroupRootEnd, null);
         _playingTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = PlayingLength };
         _playingTimer.Tick += OnPlayingTick;
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = CountdownTick };
@@ -89,6 +97,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
 
     /// <summary>The buttons of the sounds showing (for checks).</summary>
     internal IReadOnlyList<Button> SoundButtonsShowing => _visibleSoundButtons;
+
+    internal IReadOnlyList<Button> GroupHeadersShowing => _visibleGroupHeaders;
 
     protected override Size SmallestSize => new(WindowPlacementMath.SoundboardWindowMinWidth, WindowPlacementMath.SoundboardWindowMinHeight);
 
@@ -137,6 +147,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         {
             RenderSounds(view);
         }
+
+        NewGroupButton.Visibility = view.BoardId is null ? Visibility.Collapsed : Visibility.Visible;
 
         if (shown is not null && shown.BoardId != view.BoardId)
         {
@@ -210,42 +222,16 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         SoundButtons.Children.Clear();
         SoundGroups.Children.Clear();
         _visibleSoundButtons.Clear();
+        _visibleGroupHeaders.Clear();
+        _groupDropEnds.Clear();
+        _groupDropEnds.Add(GroupRootEnd);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var groups = view.Groups.ToDictionary(g => g.Id, StringComparer.Ordinal);
+        foreach (var group in view.Groups.Where(g => g.ParentId is null || !groups.ContainsKey(g.ParentId)))
+            RenderGroup(group, view, SoundGroups, 0, visited);
         foreach (var group in view.Groups)
-        {
-            var groupSounds = view.Sounds.Where(s => s.GroupId == group.Id).ToList();
-            var open = _openGroups.Contains(group.Id);
-            var (fill, border) = Shade(group.Color);
-            var header = new Button
-            {
-                Style = _toolButton,
-                Background = fill,
-                BorderBrush = border,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, 4),
-                Content = $"{(open ? "▾" : "▸")} {group.Name} ({groupSounds.Count})",
-            };
-            AutomationProperties.SetName(header, $"{group.Name}, {groupSounds.Count} sounds, {(open ? "collapse" : "expand")}");
-            header.Click += (_, _) =>
-            {
-                if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
-                RenderSounds(_model.View);
-            };
-            var groupPanel = new StackPanel();
-            MakeSoundDropTarget(groupPanel, header, group.Id, border);
-            groupPanel.Children.Add(header);
-            if (open)
-            {
-                var panel = new WrapPanel();
-                foreach (var sound in groupSounds)
-                {
-                    var button = SoundButton(sound);
-                    panel.Children.Add(button);
-                    _visibleSoundButtons.Add(button);
-                }
-                groupPanel.Children.Add(panel);
-            }
-            SoundGroups.Children.Add(groupPanel);
-        }
+            if (!visited.Contains(group.Id) && !HasRoot(group, groups)) RenderGroup(group, view, SoundGroups, 0, visited);
+        GroupRootEnd.Visibility = _draggingGroup && view.Groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var unassigned = view.Sounds.Where(s => s.GroupId is null).ToList();
         if (view.Groups.Count > 0)
@@ -277,6 +263,97 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             SoundButtons.Children.Add(button);
             if (SoundButtons.Visibility == Visibility.Visible) _visibleSoundButtons.Add(button);
         }
+    }
+
+    private static bool HasRoot(SoundGroupView group, IReadOnlyDictionary<string, SoundGroupView> groups)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (seen.Add(group.Id))
+        {
+            if (group.ParentId is null || !groups.TryGetValue(group.ParentId, out var parent)) return true;
+            group = parent;
+        }
+
+        return false;
+    }
+
+    private void RenderGroup(SoundGroupView group, SoundboardWindowView view, Panel parent, int depth, HashSet<string> visited)
+    {
+        if (!visited.Add(group.Id)) return;
+        var groupSounds = view.Sounds.Where(s => s.GroupId == group.Id).ToList();
+        var open = _openGroups.Contains(group.Id);
+        var (fill, border) = Shade(group.Color);
+        var header = new Button
+        {
+            Style = _toolButton,
+            Background = fill,
+            BorderBrush = border,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+            Content = $"{(open ? "▾" : "▸")} {group.Name} ({groupSounds.Count})",
+            ToolTip = $"{group.Name} — drag to move this group",
+        };
+        AutomationProperties.SetName(header, $"{group.Name}, {groupSounds.Count} sounds, {(open ? "collapse" : "expand")}");
+        header.Click += (_, _) =>
+        {
+            if (_suppressGroupClick == group.Id) return;
+            if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
+            RenderSounds(_model.View);
+        };
+        MakeDraggable(header, GroupDragFormat, group.Id);
+        MakeGroupDropTarget(header, header, group, border);
+        _visibleGroupHeaders.Add(header);
+
+        var add = new Button
+        {
+            Style = _toolButton,
+            Content = "+",
+            Padding = new Thickness(7, 3, 7, 3),
+            Margin = new Thickness(4, 0, 0, 4),
+            ToolTip = $"New subgroup in {group.Name}",
+        };
+        AutomationProperties.SetName(add, $"New subgroup in {group.Name}");
+        add.Click += (_, _) => ShowNewGroup(group.Id, group.Name);
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(add, 1);
+        row.Children.Add(header);
+        row.Children.Add(add);
+
+        var groupPanel = new StackPanel { Margin = new Thickness(depth > 0 ? 12 : 0, 0, 0, 0) };
+        groupPanel.AllowDrop = true;
+        groupPanel.DragOver += (_, e) => AcceptBothDrags(e, group.Id);
+        groupPanel.Drop += (_, e) => DropOnGroup(e, group.Id);
+        groupPanel.Children.Add(row);
+        if (open)
+        {
+            var panel = new WrapPanel();
+            foreach (var sound in groupSounds)
+            {
+                var button = SoundButton(sound);
+                panel.Children.Add(button);
+                _visibleSoundButtons.Add(button);
+            }
+            groupPanel.Children.Add(panel);
+            foreach (var child in view.Groups.Where(g => g.ParentId == group.Id))
+                RenderGroup(child, view, groupPanel, depth + 1, visited);
+
+            var end = new Border
+            {
+                Margin = new Thickness(0, 4, 0, 4),
+                Padding = new Thickness(7),
+                CornerRadius = new CornerRadius(6),
+                BorderBrush = DropBrush,
+                BorderThickness = new Thickness(1),
+                Visibility = _draggingGroup ? Visibility.Visible : Visibility.Collapsed,
+                Child = new TextBlock { Text = "Drop here to move into this group", FontSize = 12, Foreground = DropBrush },
+            };
+            MakeGroupEnd(end, group.Id);
+            _groupDropEnds.Add(end);
+            groupPanel.Children.Add(end);
+        }
+        parent.Children.Add(groupPanel);
     }
 
     /// <summary>A sound's button: its emoji, name and key as plain text, on its colour.</summary>
@@ -320,7 +397,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             BorderBrush = border,
             Content = words,
         };
-        MakeSoundDraggable(button, sound);
+        MakeDraggable(button, SoundDragFormat, sound.Id);
         button.AllowDrop = true;
         button.DragEnter += (_, e) => MarkDropTarget(button, e, border);
         button.DragOver += (_, e) => AcceptSoundDrag(e);
@@ -339,8 +416,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private void RenderRecording(SoundboardRecordingView recording)
     {
         RecordText.Text = recording.Label;
-        RecordButton.Style = recording.Active ? _recordingButton : _toolButton;
-        RecordButton.IsEnabled = !recording.Busy && !_recordActionBusy;
+        RecordButton.Style = recording.Active ? _accentButton : _toolButton;
+        RecordButton.IsEnabled = !recording.Busy;
         AutomationProperties.SetName(RecordButton, recording.Name);
         RecordingStatusText.Text = recording.Detail ?? string.Empty;
         RecordingStatusText.Visibility = recording.Detail is null ? Visibility.Collapsed : Visibility.Visible;
@@ -351,32 +428,54 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     {
         target.AllowDrop = true;
         target.DragEnter += (_, e) => MarkDropTarget(marker, e, normalBorder);
-        target.DragOver += (_, e) => AcceptSoundDrag(e);
+        target.DragOver += (_, e) => AcceptBothDrags(e, groupId);
         target.DragLeave += (_, _) => MarkDropTarget(marker, null, normalBorder);
         target.Drop += (_, e) =>
         {
             MarkDropTarget(marker, null, normalBorder);
-            DropSound(e, groupId, null);
+            if (e.Data.GetDataPresent(SoundDragFormat)) DropSound(e, groupId, null);
+            else if (groupId is null) DropGroup(e, null, null);
         };
     }
 
-    private void MakeSoundDraggable(Button button, SoundButtonView sound)
+    private void MakeGroupDropTarget(FrameworkElement target, Button marker, SoundGroupView group, Brush normalBorder)
+    {
+        target.AllowDrop = true;
+        target.DragEnter += (_, e) => MarkDropTarget(marker, e, normalBorder);
+        target.DragOver += (_, e) => AcceptBothDrags(e, group.ParentId, group.Id);
+        target.DragLeave += (_, _) => MarkDropTarget(marker, null, normalBorder);
+        target.Drop += (_, e) =>
+        {
+            MarkDropTarget(marker, null, normalBorder);
+            if (e.Data.GetDataPresent(SoundDragFormat)) DropSound(e, group.Id, null);
+            else DropGroup(e, group.ParentId, group.Id);
+        };
+    }
+
+    private void MakeGroupEnd(Border end, string? parentId)
+    {
+        end.AllowDrop = true;
+        end.DragOver += (_, e) => AcceptGroupDrag(e, parentId);
+        end.Drop += (_, e) => DropGroup(e, parentId, null);
+    }
+
+    private void MakeDraggable(Button button, string format, string id)
     {
         button.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState != MouseButtonState.Pressed) return;
-            _soundDragSource = button;
-            _soundDragStart = e.GetPosition(button);
-            _soundDragId = sound.Id;
+            _dragSource = button;
+            _dragStart = e.GetPosition(button);
+            _dragItem = (format, id);
         };
         button.PreviewMouseMove += (_, _) =>
         {
-            if (!ReferenceEquals(_soundDragSource, button) || Mouse.LeftButton != MouseButtonState.Pressed || _soundDragId is not { } id)
+            if (!ReferenceEquals(_dragSource, button) || Mouse.LeftButton != MouseButtonState.Pressed || _dragItem is not { } item)
             {
                 return;
             }
 
-            var moved = Mouse.GetPosition(button) - _soundDragStart;
+            var moved = Mouse.GetPosition(button) - _dragStart;
             if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance
                 && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
             {
@@ -384,28 +483,37 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             }
 
             if (button.IsMouseCaptured) button.ReleaseMouseCapture();
-            _suppressSoundClick = id;
+            if (format == SoundDragFormat) _suppressSoundClick = id;
+            else { _suppressGroupClick = id; SetGroupDragging(true); }
             try
             {
-                var data = new DataObject(SoundDragFormat, id);
+                var data = new DataObject(item.Format, item.Id);
                 DragDrop.DoDragDrop(button, data, DragDropEffects.Move);
             }
             finally
             {
-                _soundDragSource = null;
-                _soundDragId = null;
-                var dragged = id;
+                _dragSource = null;
+                _dragItem = null;
+                if (format == GroupDragFormat) SetGroupDragging(false);
                 _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
                 {
-                    if (_suppressSoundClick == dragged) _suppressSoundClick = null;
+                    if (format == SoundDragFormat && _suppressSoundClick == id) _suppressSoundClick = null;
+                    if (format == GroupDragFormat && _suppressGroupClick == id) _suppressGroupClick = null;
                 });
             }
         };
         button.PreviewMouseLeftButtonUp += (_, _) =>
         {
-            _soundDragSource = null;
-            _soundDragId = null;
+            _dragSource = null;
+            _dragItem = null;
         };
+    }
+
+    private void SetGroupDragging(bool dragging)
+    {
+        _draggingGroup = dragging;
+        foreach (var end in _groupDropEnds)
+            end.Visibility = dragging && (end != GroupRootEnd || _model.View.Groups.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static void AcceptSoundDrag(DragEventArgs e)
@@ -415,9 +523,22 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         e.Handled = true;
     }
 
+    private void AcceptGroupDrag(DragEventArgs e, string? parentId, string? beforeId = null)
+    {
+        if (e.Data.GetData(GroupDragFormat) is not string id) return;
+        e.Effects = _model.CanMoveGroup(id, parentId, beforeId) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void AcceptBothDrags(DragEventArgs e, string? parentId, string? beforeId = null)
+    {
+        if (e.Data.GetDataPresent(SoundDragFormat)) AcceptSoundDrag(e);
+        else if (e.Data.GetDataPresent(GroupDragFormat)) AcceptGroupDrag(e, parentId, beforeId);
+    }
+
     private static void MarkDropTarget(Button button, DragEventArgs? e, Brush normalBorder)
     {
-        if (e is not null && !e.Data.GetDataPresent(SoundDragFormat)) return;
+        if (e is not null && !e.Data.GetDataPresent(SoundDragFormat) && !e.Data.GetDataPresent(GroupDragFormat)) return;
         var over = e is not null;
         button.BorderBrush = over ? DropBrush : normalBorder;
         button.BorderThickness = over ? new Thickness(2) : new Thickness(1);
@@ -432,6 +553,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         {
             if (_model.MoveSound(soundId, groupId, beforeSoundId))
             {
+                if (groupId is not null) _openGroups.Add(groupId);
+                RenderSounds(_model.View);
                 RenderRecording(_model.View.Recording);
             }
         }
@@ -441,6 +564,28 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             RecordingStatusText.Text = "That sound couldn't move. Try again.";
             RecordingStatusText.Foreground = ProblemBrush;
             RecordingStatusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void DropOnGroup(DragEventArgs e, string groupId)
+    {
+        if (e.Data.GetDataPresent(SoundDragFormat)) DropSound(e, groupId, null);
+        else DropGroup(e, groupId, null);
+    }
+
+    private void DropGroup(DragEventArgs e, string? parentId, string? beforeId)
+    {
+        if (e.Data.GetData(GroupDragFormat) is not string groupId) return;
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+        try
+        {
+            if (_model.MoveGroup(groupId, parentId, beforeId) && parentId is not null) _openGroups.Add(parentId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't move a group in the soundboard window");
+            ShowProblem("That group couldn't move. Try again.");
         }
     }
 
@@ -521,30 +666,39 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
 
     private async void OnRecordClick(object sender, RoutedEventArgs e)
     {
-        if (IsClosed || _recordActionBusy) return;
-        _recordActionBusy = true;
-        RecordButton.IsEnabled = false;
-        var failed = false;
+        if (IsClosed) return;
         try
         {
-            await _model.ToggleRecordingAsync();
+            var result = await _model.RecordSoundAsync();
+            if (IsClosed) return;
+            if (result.Problem is { } problem) ShowProblem(problem);
+            else if (result.LibraryProblem is { } notKept) ShowProblem(RecordingsPickerPresenter.NotKeptText(notKept));
+            else if (result.Added) RenderRecording(_model.View.Recording);
         }
         catch (Exception ex)
         {
-            failed = true;
-            Logger.LogWarning(ex, "Couldn't start or stop recording from the soundboard window");
-            RecordingStatusText.Text = "Recording couldn't start or stop. Try again.";
-            RecordingStatusText.Foreground = ProblemBrush;
-            RecordingStatusText.Visibility = Visibility.Visible;
+            Logger.LogWarning(ex, "Couldn't record a sound from the soundboard window");
+            if (!IsClosed) ShowProblem("The recorder couldn't open. Try again.");
         }
-        finally
+    }
+
+    private void ShowProblem(string message)
+    {
+        RecordingStatusText.Text = message;
+        RecordingStatusText.Foreground = ProblemBrush;
+        RecordingStatusText.Visibility = Visibility.Visible;
+    }
+
+    private void OnNewGroupClick(object sender, RoutedEventArgs e) => ShowNewGroup(null, null);
+
+    private void ShowNewGroup(string? parentId, string? parentName)
+    {
+        if (IsClosed) return;
+        var dialog = new SoundboardGroupNameWindow(null, parentName, _model.GroupNameProblem, name => _model.CreateGroup(name, parentId).Problem, Logger);
+        if (dialog.ShowDialog() == true && parentId is not null)
         {
-            _recordActionBusy = false;
-            if (!IsClosed)
-            {
-                if (failed) RecordButton.IsEnabled = true;
-                else RenderRecording(_model.View.Recording);
-            }
+            _openGroups.Add(parentId);
+            RenderSounds(_model.View);
         }
     }
 

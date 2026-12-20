@@ -40,6 +40,27 @@ public sealed class SoundGroupDeletionTests
         Assert.Equal("deleted", state.Soundboards[0].Sounds.Single(s => s.Id == "s2").GroupId);
     }
 
+    [Fact]
+    public void Deleting_a_group_promotes_its_children_and_undo_restores_only_children_still_there()
+    {
+        var state = StateWithPopulatedGroup();
+        var board = state.Soundboards[0];
+        board.Groups[1].ParentId = "first";
+        board.Groups.Add(new SoundGroup { Id = "child", ParentId = "deleted" });
+        board.Groups.Add(new SoundGroup { Id = "grandchild", ParentId = "child" });
+
+        var undo = StudioActions.DeleteSoundGroup(state, "board", "deleted");
+
+        Assert.NotNull(undo);
+        Assert.Equal("first", board.Groups.Single(g => g.Id == "child").ParentId);
+        Assert.Equal("child", board.Groups.Single(g => g.Id == "grandchild").ParentId);
+        board.Groups.Single(g => g.Id == "child").ParentId = "last";
+        undo(state);
+        Assert.Equal("last", board.Groups.Single(g => g.Id == "child").ParentId);
+        Assert.Equal("first", board.Groups.Single(g => g.Id == "deleted").ParentId);
+        Assert.Equal("deleted", board.Sounds[0].GroupId);
+    }
+
     private static StudioState StateWithPopulatedGroup() => new()
     {
         Soundboards =

@@ -29,6 +29,9 @@ public sealed class RecordedSound
     /// <summary>What she called it, made safe to use as a file name. The file is called this too.</summary>
     public string Name { get; }
 
+    /// <summary>The soundboard group she chose in the recorder, when it was opened from a soundboard.</summary>
+    public string? SoundboardGroupId { get; internal set; }
+
     /// <summary>
     /// Null when a copy was kept in My recordings. Otherwise why it wasn't. The sound itself is just as good either way:
     /// it still goes to the page that asked for it.

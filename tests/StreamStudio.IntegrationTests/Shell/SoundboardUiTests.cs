@@ -1,0 +1,177 @@
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.App.Recording;
+using StreamStudio.App.Shell.Windows;
+using StreamStudio.Core.Hotkeys;
+using StreamStudio.Core.Recording;
+using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tests.Storage;
+
+namespace StreamStudio.IntegrationTests.Shell;
+
+/// <summary>The native soundboard naming and recorder controls; no window is shown and no audio device is opened.</summary>
+public sealed class SoundboardUiTests
+{
+    [Fact]
+    public void The_native_naming_dialog_refuses_a_duplicate_before_create_is_available()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var board = new Soundboard { Id = "b", Groups = [new SoundGroup { Id = "g", Name = "Greetings" }] };
+            var window = new SoundboardGroupNameWindow(null, null, name => SoundboardGroups.NameProblem(board, name), _ => null, NullLogger.Instance);
+            var name = Assert.IsType<TextBox>(window.FindName("NameBox"));
+            var create = Assert.IsType<Button>(window.FindName("CreateButton"));
+            var problem = Assert.IsType<TextBlock>(window.FindName("ProblemText"));
+
+            Assert.False(create.IsEnabled);
+            name.Text = " GREETINGS ";
+            Assert.False(create.IsEnabled);
+            Assert.Equal(SoundboardGroups.GroupNameTaken, problem.Text);
+            name.Text = "Tony Soprano";
+            Assert.True(create.IsEnabled);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void The_recorder_shows_the_group_list_with_new_group_last_and_updates_the_selection()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var board = new Soundboard
+            {
+                Id = "b",
+                Groups = [new SoundGroup { Id = "g", Name = "Greetings" }, new SoundGroup { Id = "t", Name = "Tony Soprano", ParentId = "g" }],
+            };
+            var studio = new InMemoryStudio(new StudioState { Soundboards = [board] });
+            using var groups = new SoundboardGroupPicker(studio, "b");
+            using var session = new RecorderSession(new NoAudio(), new NoAudio(), new RecorderSettings(), Path.GetTempPath(), TimeProvider.System, soundboardGroups: groups);
+            var window = new RecorderWindow(session, NullLogger.Instance);
+            var combo = Assert.IsType<ComboBox>(window.FindName("GroupCombo"));
+            var choices = Assert.IsAssignableFrom<IEnumerable<SoundboardGroupChoice>>(combo.ItemsSource).ToArray();
+
+            Assert.Equal(["Unassigned", "Greetings", "Greetings / Tony Soprano", "New group"], choices.Select(c => c.Name));
+            Assert.True(choices.Last().IsNew);
+            Assert.Same(choices[0], combo.SelectedItem);
+            combo.SelectedItem = choices[2];
+            Assert.Equal("t", groups.GroupId);
+            window.CloseForHost();
+        });
+    }
+
+    [Fact]
+    public void The_pop_out_renders_nested_groups_and_its_record_button_calls_the_sound_recorder()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var board = new Soundboard
+            {
+                Id = "b",
+                Groups =
+                [
+                    new SoundGroup { Id = "g", Name = "Greetings" },
+                    new SoundGroup { Id = "t", Name = "Tony Soprano", ParentId = "g" },
+                    new SoundGroup { Id = "s", Name = "Sarcastic", ParentId = "t" },
+                ],
+            };
+            var studio = new InMemoryStudio(new StudioState { Soundboards = [board] });
+            var recorder = new NoRecorder();
+            using var model = new SoundboardWindowModel(studio, new NoEvents(), new InMemorySettings(), new NoKeys(), recorder, new NoMedia(), TimeProvider.System, NullLogger.Instance);
+            var window = new GameSoundboardWindow(model, new InMemorySettings(), NullLogger.Instance);
+            typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!.Invoke(window, null);
+
+            Assert.Equal("Record a sound", AutomationProperties.GetName(Assert.IsType<Button>(window.FindName("RecordButton"))));
+            Assert.Equal(Visibility.Visible, Assert.IsType<Button>(window.FindName("NewGroupButton")).Visibility);
+            Assert.Single(window.GroupHeadersShowing);
+            window.GroupHeadersShowing[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, window.GroupHeadersShowing.Count);
+            window.GroupHeadersShowing[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(3, window.GroupHeadersShowing.Count);
+            Assert.Contains("Sarcastic", AutomationProperties.GetName(window.GroupHeadersShowing[2]));
+            Assert.IsType<Button>(window.FindName("RecordButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, recorder.Calls);
+            window.Close();
+        });
+    }
+
+    private sealed class NoAudio : IAudioInputFactory, IAudioDeviceCatalog
+    {
+        public IAudioInput Open(RecorderSource source, string? deviceId) => throw new InvalidOperationException("These tests never open a device.");
+        public IReadOnlyList<AudioDeviceInfo> Microphones() => [];
+        public IReadOnlyList<AudioDeviceInfo> Speakers() => [];
+    }
+
+    private sealed class NoRecorder : ISoundRecorder
+    {
+        public int Calls { get; private set; }
+        public bool IsOpen => false;
+        public event EventHandler? Changed { add { } remove { } }
+        public Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default) { Calls++; return Task.FromResult<RecordedSound?>(null); }
+        public void CloseForQuit() { }
+    }
+
+    private sealed class NoKeys : ISoundKeys
+    {
+        public SoundKeysState State => SoundKeysState.Off;
+        public event EventHandler? Changed { add { } remove { } }
+        public void StartTest() { }
+        public void StopTest() { }
+    }
+
+    private sealed class NoEvents : IStudioEvents
+    {
+        public void PlaySound(string soundId) { }
+        public void PreviewSound(string soundId) { }
+        public void StopAllSounds() { }
+        public void Celebrate(string goalId) { }
+    }
+
+    private sealed class NoMedia : IMediaLibrary
+    {
+        public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) => Task.FromResult(MediaImportResult.Fail("No media in this test."));
+        public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default) => Task.FromResult(MediaImportResult.Fail("No media in this test."));
+        public string? GetPath(string? mediaId) => null;
+        public void Delete(string? mediaId) { }
+    }
+
+    private sealed class UiThread : IDisposable
+    {
+        private readonly Thread _thread;
+        private readonly Dispatcher _dispatcher;
+
+        public UiThread()
+        {
+            using var ready = new ManualResetEventSlim();
+            Dispatcher? dispatcher = null;
+            _thread = new Thread(() =>
+            {
+                dispatcher = Dispatcher.CurrentDispatcher;
+                ready.Set();
+                Dispatcher.Run();
+            }) { IsBackground = true };
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
+            ready.Wait();
+            _dispatcher = dispatcher!;
+        }
+
+        public void Run(Action action) => _dispatcher.Invoke(action);
+
+        public void Dispose()
+        {
+            _dispatcher.InvokeShutdown();
+            _thread.Join();
+        }
+    }
+}

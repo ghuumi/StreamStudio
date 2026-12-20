@@ -624,8 +624,10 @@
 
 | File | How to read it |
 |---|---|
+| [SoundboardGroupPicker.cs](../../src/StreamStudio.Core/Sounds/SoundboardGroupPicker.cs) | A recording's optional destination on one soundboard. A new group can be made without leaving the recorder. Declares SoundboardGroupPicker. |
+| [SoundboardSounds.cs](../../src/StreamStudio.Core/Sounds/SoundboardSounds.cs) | Defaults shared by the soundboard page and pop-out when a sound is added. Declares SoundboardSounds. |
 | [SoundboardWindow.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindow.cs) | The pop-out soundboard (0.10.0): her sound buttons in a small window that stays on top of a game. Clicking a sound plays it the same way the Soundboard page does, without taking the keyboard from the game. INotifyChanged.Changed is raised on any thread when it opens or closes. Declares ISoundboardWindow, ISoundboardWindowHost, SoundboardWindowController. |
-| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, sound keys, or local video recording), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
+| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, sound keys, or sound recorder), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
 
 ## src/StreamStudio.Core/Storage
 
@@ -663,6 +665,7 @@
 | [ListSelection.cs](../../src/StreamStudio.Core/Studio/ListSelection.cs) | A list where null means "everything", such as the scenes or the social media accounts a text is shown for. Declares ListSelection. |
 | [SceneVisibility.cs](../../src/StreamStudio.Core/Studio/SceneVisibility.cs) | Which scenes a text or banner belongs to. TextItem.Scenes is null for "every scene", so an item made for one scene still shows in scenes created later only if it was never narrowed down. Declares TextOnStream, SceneVisibility. |
 | [SocialNetworks.cs](../../src/StreamStudio.Core/Studio/SocialNetworks.cs) | Declares SocialNetwork, SocialNetworks, SocialAccountView, RemovedSocialAccount, SocialLinks. Methods to explore: Find, Get, Display. |
+| [SoundboardGroups.cs](../../src/StreamStudio.Core/Studio/SoundboardGroups.cs) | The flat group list is the saved order; a parent id gives it a folder hierarchy. Declares SoundboardGroupChoice, SoundboardGroups. |
 | [StickerTriggerReferences.cs](../../src/StreamStudio.Core/Studio/StickerTriggerReferences.cs) | Remembers which sound, alert, reward, goal and timer triggers pointed at a sticker or group before it was deleted (normalizing drops them), so Undo can put them back without touching anything edited since. Declares StickerTriggerReferences. |
 | [StickerTriggerSummary.cs](../../src/StreamStudio.Core/Studio/StickerTriggerSummary.cs) | Plain-words list of everything that shows a sticker on its own, for the Stickers page. Declares StickerTriggerSummary. |
 | [StudioActions.cs](../../src/StreamStudio.Core/Studio/StudioActions.cs) | State changes shared by the UI, global hotkeys and the tray menu. Call them on the clone inside IStudioService.Update. Unknown ids are ignored (no-op). Declares StudioActions, TimerMath. |

@@ -5,27 +5,35 @@
 .board-row.is-selected { background: var(--app-panel-2); }
 .board-row > button:first-child { text-align: left; border: 0; background: transparent; color: var(--app-text); font-weight: 650; }
 .sound-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+.sound-group-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sound-group { position: relative; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-panel-2); }
-.sound-group summary { display: flex; align-items: center; gap: 12px; padding: 14px 120px 14px 16px; cursor: pointer; list-style: none; }
+.sound-group summary { display: flex; align-items: center; gap: 10px; padding: 14px 260px 14px 16px; cursor: grab; list-style: none; }
 .sound-group summary::-webkit-details-marker { display: none; }
 .sound-group summary::before { content: "▸"; color: var(--group-color); font-size: 20px; }
 .sound-group summary strong { overflow-wrap: anywhere; }
 .sound-group details[open] summary::before { content: "▾"; }
 .sound-group summary span { color: var(--app-muted); font-size: 13px; }
 .sound-group summary:focus-visible { outline: 3px solid var(--app-accent); outline-offset: -3px; border-radius: 12px; }
+.sound-group summary .group-drag-handle { color: var(--app-muted); font-size: 18px; }
+.sound-group.is-dragged { opacity: .5; }
+.sound-group.is-dragged summary { cursor: grabbing; }
 .group-drop-hint { margin-left: auto; color: var(--app-accent) !important; font-weight: 650; }
-.group-content { padding: 0 16px 16px; }
+.group-content { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
 .group-content p { margin: 0; }
-.group-edit { position: absolute; top: 10px; right: 12px; padding: 5px 9px; border: 1px solid var(--app-muted); border-radius: 6px; background: var(--app-panel-2); color: var(--app-text); font: inherit; cursor: pointer; }
+.group-actions { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 6px; }
+.group-edit { padding: 5px 9px; border: 1px solid var(--app-muted); border-radius: 6px; background: var(--app-panel-2); color: var(--app-text); font: inherit; white-space: nowrap; cursor: pointer; }
 .group-edit:focus-visible { outline: 3px solid var(--app-accent); outline-offset: 2px; }
+.group-order-end { padding: 8px 12px; border: 1px dashed var(--app-accent); border-radius: 8px; color: var(--app-accent); font-size: 13px; }
 .unassigned-group { min-height: 1px; padding: 8px; border: 1px dashed transparent; border-radius: 12px; }
 .unassigned-heading { display: flex; align-items: center; gap: 12px; min-height: 28px; margin: 0 8px 10px; }
 .unassigned-heading .ss-card-title { margin: 0; }
 .sound-drop-target { transition: border-color .15s ease, background-color .15s ease, outline-color .15s ease; }
 .is-sound-dragging .sound-drop-target { border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border)); border-style: dashed; }
 .is-sound-dragging .sound-drop-target:hover, .is-sound-dragging .sound-drop-target:focus-within { background-color: color-mix(in srgb, var(--app-accent) 10%, var(--app-panel-2)); outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.is-group-dragging .sound-group:not(.is-dragged) summary:hover { outline: 2px solid var(--app-accent); outline-offset: -2px; border-radius: 12px; }
 .sound-tile-wrap { position: relative; display: grid; cursor: grab; }
 .sound-tile-wrap.is-dragged { opacity: .45; cursor: grabbing; }
+.sound-drag-handle { position: absolute; right: 12px; bottom: 12px; color: white; font-size: 18px; pointer-events: none; }
 .sound-tile { min-height: 128px; border: 1px solid var(--tile-border); border-radius: 18px; padding: 16px; color: white; background: linear-gradient(135deg, var(--tile-top), var(--tile-bottom)); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; box-shadow: 0 12px 28px rgba(0,0,0,.18); transform: translateY(0); transition: transform .14s ease, filter .14s ease; }
 .sound-tile:hover, .sound-tile:focus-visible { transform: translateY(-2px); }
 .sound-tile.playing { filter: brightness(1.24); transform: scale(.98); }
@@ -37,6 +45,7 @@
 .editor-card { display: flex; flex-direction: column; gap: 12px; }
 .editor-card label, .top-controls label { display: flex; flex-direction: column; gap: 5px; color: var(--app-muted); }
 @media (max-width: 900px) { .sound-layout { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .sound-group summary { padding-right: 16px; } .group-actions { position: static; justify-content: flex-end; margin: 0 12px 10px; } }
 
 .shortcut-label { color: var(--app-muted); font-size: 13px; }
 .board-tabs { display: flex; flex-direction: column; gap: 12px; }
