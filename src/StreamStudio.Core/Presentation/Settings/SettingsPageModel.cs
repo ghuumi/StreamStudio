@@ -28,6 +28,8 @@ public sealed record SettingsPageState(
     string? LanNameProblem,
     bool Switching,
     bool ObsOpen,
+    string ClipSecondsBeforeDraft,
+    string ClipSecondsAfterDraft,
     ProblemsNote? Problems = null,
     bool SavingReport = false,
     string? ClipWindowProblem = null,
@@ -71,6 +73,8 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     private readonly ILogger<SettingsPageModel> _logger;
     private readonly TimeProvider _time;
     private readonly IDisposable _obsWatch;
+    private int _savedClipSecondsBefore;
+    private int _savedClipSecondsAfter;
 
     public SettingsPageModel(
         ISettingsService settings,
@@ -91,7 +95,15 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
         ISecretMasker masker,
         ILogger<SettingsPageModel> logger,
         TimeProvider? time = null)
-        : base(new SettingsPageState(null, null, SettingsPageWords.EncoderChecking, null, false, obsProcess.Status.IsRunning))
+        : base(new SettingsPageState(
+            null,
+            null,
+            SettingsPageWords.EncoderChecking,
+            null,
+            false,
+            obsProcess.Status.IsRunning,
+            settings.Current.StreamRecording.ClipSecondsBefore.ToString(CultureInfo.InvariantCulture),
+            settings.Current.StreamRecording.ClipSecondsAfter.ToString(CultureInfo.InvariantCulture)))
     {
         _time = time ?? TimeProvider.System;
         _settings = settings;
@@ -111,8 +123,10 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
         _crashes = crashes;
         _masker = masker;
         _logger = logger;
+        _savedClipSecondsBefore = settings.Current.StreamRecording.ClipSecondsBefore;
+        _savedClipSecondsAfter = settings.Current.StreamRecording.ClipSecondsAfter;
 
-        settings.Changed += OnAnyChanged;
+        settings.Changed += OnSettingsChanged;
         tools.Changed += OnAnyChanged;
         relay.StatusChanged += OnAnyChanged;
         activity.Changed += OnAnyChanged;
@@ -242,20 +256,30 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
 
     private void SetClipSeconds(string? value, bool before)
     {
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
-            || seconds < 0 || seconds > StreamRecordingSettings.MaxClipLengthSeconds)
+        var state = State;
+        var beforeDraft = before ? value ?? string.Empty : state.ClipSecondsBeforeDraft;
+        var afterDraft = before ? state.ClipSecondsAfterDraft : value ?? string.Empty;
+        if (!int.TryParse(beforeDraft, NumberStyles.Integer, CultureInfo.InvariantCulture, out var clipBefore)
+            || !int.TryParse(afterDraft, NumberStyles.Integer, CultureInfo.InvariantCulture, out var clipAfter)
+            || clipBefore < 0 || clipAfter < 0
+            || clipBefore > StreamRecordingSettings.MaxClipLengthSeconds
+            || clipAfter > StreamRecordingSettings.MaxClipLengthSeconds)
         {
-            UpdateWhileOpen(s => s with { ClipWindowProblem = SettingsPageWords.ClipSecondsProblem });
+            UpdateWhileOpen(s => s with
+            {
+                ClipSecondsBeforeDraft = beforeDraft,
+                ClipSecondsAfterDraft = afterDraft,
+                ClipWindowProblem = SettingsPageWords.ClipSecondsProblem,
+            });
             return;
         }
 
-        var current = _settings.Current.StreamRecording;
-        var clipBefore = before ? seconds : current.ClipSecondsBefore;
-        var clipAfter = before ? current.ClipSecondsAfter : seconds;
         if (!StreamRecordingSettings.IsValidClipWindow(clipBefore, clipAfter))
         {
             UpdateWhileOpen(s => s with
             {
+                ClipSecondsBeforeDraft = beforeDraft,
+                ClipSecondsAfterDraft = afterDraft,
                 ClipWindowProblem = clipBefore + clipAfter == 0
                     ? SettingsPageWords.ClipWindowEmpty
                     : SettingsPageWords.ClipWindowTooLong,
@@ -263,11 +287,19 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
             return;
         }
 
-        UpdateWhileOpen(s => s with { ClipWindowProblem = null });
+        UpdateWhileOpen(s => s with
+        {
+            ClipSecondsBeforeDraft = beforeDraft,
+            ClipSecondsAfterDraft = afterDraft,
+            ClipWindowProblem = null,
+        });
+        var current = _settings.Current.StreamRecording;
+        if (current.ClipSecondsBefore == clipBefore && current.ClipSecondsAfter == clipAfter) return;
+
         _settings.Update(s =>
         {
-            if (before) s.StreamRecording.ClipSecondsBefore = seconds;
-            else s.StreamRecording.ClipSecondsAfter = seconds;
+            s.StreamRecording.ClipSecondsBefore = clipBefore;
+            s.StreamRecording.ClipSecondsAfter = clipAfter;
         }, HistoryWords.ChangedClipWindow, before ? "clip.secondsBefore" : "clip.secondsAfter");
     }
 
@@ -373,7 +405,7 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     public void Dispose()
     {
         if (!Close()) return;
-        _settings.Changed -= OnAnyChanged;
+        _settings.Changed -= OnSettingsChanged;
         _tools.Changed -= OnAnyChanged;
         _relay.StatusChanged -= OnAnyChanged;
         _activity.Changed -= OnAnyChanged;
@@ -418,6 +450,29 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     }
 
     private void OnObsProcessChanged(object? sender, EventArgs e) => UpdateWhileOpen(s => s with { ObsOpen = _obsProcess.Status.IsRunning });
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        var recording = _settings.Current.StreamRecording;
+        var changed = recording.ClipSecondsBefore != _savedClipSecondsBefore
+            || recording.ClipSecondsAfter != _savedClipSecondsAfter;
+        if (changed)
+        {
+            lock (Gate)
+            {
+                _savedClipSecondsBefore = recording.ClipSecondsBefore;
+                _savedClipSecondsAfter = recording.ClipSecondsAfter;
+                UpdateQuietly(s => s with
+                {
+                    ClipSecondsBeforeDraft = recording.ClipSecondsBefore.ToString(CultureInfo.InvariantCulture),
+                    ClipSecondsAfterDraft = recording.ClipSecondsAfter.ToString(CultureInfo.InvariantCulture),
+                    ClipWindowProblem = null,
+                });
+            }
+        }
+
+        RaiseChanged();
+    }
 
     private void OnAnyChanged(object? sender, EventArgs e) => RaiseChanged();
 }

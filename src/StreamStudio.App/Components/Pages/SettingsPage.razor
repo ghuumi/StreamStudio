@@ -149,8 +149,8 @@ FORM: Established settings-grid extension; no new visual world or page structure
                 <label class="ss-field-label" for="clip-seconds-before">Before Clip</label>
                 <div class="clip-seconds">
                     <input id="clip-seconds-before" class="ss-input" type="number" min="0"
-                           max="@(StreamRecordingSettings.MaxClipLengthSeconds - Model.Current.StreamRecording.ClipSecondsAfter)"
-                           value="@Model.Current.StreamRecording.ClipSecondsBefore"
+                           max="@StreamRecordingSettings.MaxClipLengthSeconds"
+                           value="@state.ClipSecondsBeforeDraft"
                            @onchange="e => Model.SetClipSecondsBefore(e.Value?.ToString())"
                            aria-invalid="@(state.ClipWindowProblem is null ? "false" : "true")"
                            aria-describedby="@(state.ClipWindowProblem is null ? "clip-window-hint" : "clip-window-hint clip-window-error")" />
@@ -167,8 +167,8 @@ FORM: Established settings-grid extension; no new visual world or page structure
                 <label class="ss-field-label" for="clip-seconds-after">After Clip</label>
                 <div class="clip-seconds">
                     <input id="clip-seconds-after" class="ss-input" type="number" min="0"
-                           max="@(StreamRecordingSettings.MaxClipLengthSeconds - Model.Current.StreamRecording.ClipSecondsBefore)"
-                           value="@Model.Current.StreamRecording.ClipSecondsAfter"
+                           max="@StreamRecordingSettings.MaxClipLengthSeconds"
+                           value="@state.ClipSecondsAfterDraft"
                            @onchange="e => Model.SetClipSecondsAfter(e.Value?.ToString())"
                            aria-invalid="@(state.ClipWindowProblem is null ? "false" : "true")"
                            aria-describedby="@(state.ClipWindowProblem is null ? "clip-window-hint" : "clip-window-hint clip-window-error")" />

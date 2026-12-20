@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -28,9 +29,11 @@ internal sealed class StreamRecording : IStreamRecording
     private readonly ObservableState<StreamRecordingStatus> _status;
     private readonly IStreamRecordingTitle? _title;
     private readonly TimeProvider _time;
+    private readonly ConcurrentDictionary<string, long> _completedMediaPositions = new(StringComparer.OrdinalIgnoreCase);
     private IChildProcess? _capture;
     private Task? _monitor;
     private volatile bool _stopping;
+    private long _capturePositionMicroseconds;
     private string? _streamTitle;
     private DateTimeOffset _lastSpaceCheck;
 
@@ -97,6 +100,7 @@ internal sealed class StreamRecording : IStreamRecording
             ct.ThrowIfCancellationRequested();
             var file = RecordingNames.AvailableFile(Folder, RecordingNames.StreamFileName(startedAt, _streamTitle));
             _stopping = false;
+            Interlocked.Exchange(ref _capturePositionMicroseconds, 0);
             Update(s => s with { Phase = StreamRecordingPhase.Starting, FilePath = file, Problem = null });
             _capture = _launcher.Start(ffmpeg, CaptureArguments(readerUrl, file), _paths.RuntimeDir);
             if (_capture.InnerProcess is { } process) _helpers?.Track(process, "Stream recording");
@@ -152,16 +156,22 @@ internal sealed class StreamRecording : IStreamRecording
             while (await capture.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
                 if (line.StartsWith("out_time_us=", StringComparison.Ordinal)
-                    && long.TryParse(line.AsSpan(12), out var time) && time > 0 && !_stopping)
+                    && long.TryParse(line.AsSpan(12), out var time) && time > 0)
                 {
-                    Update(s => s.Phase == StreamRecordingPhase.Recording ? s : s with { Phase = StreamRecordingPhase.Recording });
-                    if (DateTimeOffset.UtcNow - _lastSpaceCheck >= TimeSpan.FromSeconds(30))
-                        RefreshStorageWarning();
+                    Interlocked.Exchange(ref _capturePositionMicroseconds, time);
+                    if (!_stopping)
+                    {
+                        Update(s => s.Phase == StreamRecordingPhase.Recording ? s : s with { Phase = StreamRecordingPhase.Recording });
+                        if (DateTimeOffset.UtcNow - _lastSpaceCheck >= TimeSpan.FromSeconds(30))
+                            RefreshStorageWarning();
+                    }
                 }
             }
         });
         await capture.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         await Task.WhenAll(errors, progress).ConfigureAwait(false);
+        if (Status.FilePath is { } completedPath)
+            _completedMediaPositions[completedPath] = Interlocked.Read(ref _capturePositionMicroseconds);
         if (_stopping && capture.ExitCode == 0 && Status.FilePath is { } completed)
         {
             var markerProblem = _storage.MarkCompleted(Folder, completed);
@@ -202,8 +212,9 @@ internal sealed class StreamRecording : IStreamRecording
                 session = new(
                     status.FilePath,
                     _streamTitle,
-                    TimeSpan.FromSeconds(secondsBefore + secondsAfter),
+                    TimeSpan.FromSeconds(secondsBefore),
                     TimeSpan.FromSeconds(secondsAfter),
+                    MediaPosition(Interlocked.Read(ref _capturePositionMicroseconds)),
                     _clipIndex ??= new FragmentIndex());
             }
             finally { _lifecycle.Release(); }
@@ -212,12 +223,30 @@ internal sealed class StreamRecording : IStreamRecording
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Update(s => s with { MakingClip = true, Problem = null });
             await WaitForPostRollAsync(session.FilePath, session.PostRoll, cancellationToken).ConfigureAwait(false);
-            var byteLimit = new FileInfo(session.FilePath).Length;
+            long byteLimit;
+            TimeSpan availableEnd;
+            await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var endMicroseconds = _completedMediaPositions.TryGetValue(session.FilePath, out var completed)
+                    ? completed
+                    : string.Equals(Status.FilePath, session.FilePath, StringComparison.OrdinalIgnoreCase)
+                        ? Interlocked.Read(ref _capturePositionMicroseconds)
+                        : 0;
+                availableEnd = MediaPosition(endMicroseconds);
+                byteLimit = new FileInfo(session.FilePath).Length;
+            }
+            finally { _lifecycle.Release(); }
+            var availablePostRoll = TimeSpan.FromTicks(Math.Clamp(
+                availableEnd.Ticks - session.Trigger.Ticks,
+                0,
+                session.PostRoll.Ticks));
+            var snapshotLength = session.PreRoll + availablePostRoll;
             temporary = Path.Combine(_paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var snapshot = Path.Combine(temporary, "tail.mp4");
             await Task.Run(() => FragmentedMp4.SnapshotTailAsync(
-                session.FilePath, snapshot, session.Length, cancellationToken, byteLimit, session.Index), cancellationToken).ConfigureAwait(false);
+                session.FilePath, snapshot, snapshotLength, cancellationToken, byteLimit, session.Index), cancellationToken).ConfigureAwait(false);
             var normalized = Path.Combine(temporary, "timed.mp4");
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", snapshot, "-map", "0:v:0", "-map", "0:a?",
                 "-c", "copy", "-avoid_negative_ts", "make_zero", normalized], cancellationToken).ConfigureAwait(false);
@@ -231,7 +260,7 @@ internal sealed class StreamRecording : IStreamRecording
                 || !double.IsFinite(duration) || duration <= 0 || !double.IsFinite(videoStart) || videoStart < 0)
                 throw new InvalidDataException("The clip has no valid video timing.");
             // Audio can start before the first displayed video frame (B-frame decoder delay). Trim the video timeline.
-            var start = videoStart + Math.Max(0, duration - session.Length.TotalSeconds);
+            var start = videoStart + Math.Max(0, duration - snapshotLength.TotalSeconds);
             var clips = _paths.StreamClipsDir;
             Directory.CreateDirectory(clips);
             var finished = RecordingNames.AvailableFile(clips, RecordingNames.ClipFileName(_time.GetLocalNow(), session.Title));
@@ -239,7 +268,7 @@ internal sealed class StreamRecording : IStreamRecording
             // Limit each FFmpeg pool while the game and live encoder keep running. Precise trimming needs a new encode.
             await RunAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
                 "-ss", start.ToString("0.######", CultureInfo.InvariantCulture), "-i", normalized,
-                "-t", Math.Min(duration, session.Length.TotalSeconds).ToString(CultureInfo.InvariantCulture), "-map", "0:v:0", "-map", "0:a?",
+                "-t", Math.Min(duration, snapshotLength.TotalSeconds).ToString(CultureInfo.InvariantCulture), "-map", "0:v:0", "-map", "0:a?",
                 "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", output], cancellationToken).ConfigureAwait(false);
             File.Move(output, finished);
@@ -277,8 +306,9 @@ internal sealed class StreamRecording : IStreamRecording
     private readonly record struct RecordingSession(
         string FilePath,
         string? Title,
-        TimeSpan Length,
+        TimeSpan PreRoll,
         TimeSpan PostRoll,
+        TimeSpan Trigger,
         FragmentIndex Index);
 
     private async Task WaitForPostRollAsync(string filePath, TimeSpan postRoll, CancellationToken ct)
@@ -353,4 +383,7 @@ internal sealed class StreamRecording : IStreamRecording
 
     private static bool IsFileOrProcessProblem(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception;
+
+    private static TimeSpan MediaPosition(long microseconds) =>
+        TimeSpan.FromTicks(Math.Min(microseconds, TimeSpan.MaxValue.Ticks / 10) * 10);
 }
