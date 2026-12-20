@@ -53,6 +53,7 @@ export function playPreviewSound(message, baseUrl) {
 export function stopPreviewSounds() {
   audios.forEach(audio => { try { soundPlayer().stop(audio); } catch { } });
   audios.clear();
+  soundPlayer().stopAllEditorSounds();
 }
 
 function stopPreviewSound(id) {

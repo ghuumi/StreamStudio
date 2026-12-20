@@ -4,11 +4,12 @@ import { playPreviewSound, stopPreviewSounds } from '../../../src/StreamStudio.O
 
 // The app's own sound preview (PreviewAudioPlayer.razor) plays through playPreviewSound; Audio is faked here.
 const played = [];
-globalThis.Audio = class {
+const AudioStub = class {
   constructor(src) { this.src = src; this.volume = 1; this.paused = false; played.push(this); }
   play() { return Promise.resolve(); }
   pause() { this.paused = true; }
 };
+globalThis.Audio = AudioStub;
 
 test('a sound plays from the preview address with its volume kept in range', () => {
   played.length = 0;
@@ -38,4 +39,56 @@ test('messages that are not sounds are ignored', () => {
   playPreviewSound({ type: 'sound' }, '/m/');
   playPreviewSound({ type: 'scene' }, '/m/');
   assert.equal(played.length, 0);
+});
+
+test('stopPreviewSounds also stops editor previews and reports normal completion', () => {
+  played.length = 0;
+  const callbacks = [];
+  const target = { invokeMethodAsync: method => { callbacks.push(method); return Promise.resolve(); } };
+
+  globalThis.StreamStudioSound.previewEditor(1, '/preview.wav', 1, { startSeconds: 0, endSeconds: 2 }, target);
+  stopPreviewSounds();
+  stopPreviewSounds();
+
+  assert.equal(played[0].paused, true);
+  assert.deepEqual(callbacks, ['EditorPreviewEnded']);
+});
+
+test('editor preview completion is reported when playback ends synchronously', () => {
+  played.length = 0;
+  const callbacks = [];
+  const target = { invokeMethodAsync: method => { callbacks.push(method); return Promise.resolve(); } };
+  const previousAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    constructor() { this.readyState = 1; this.duration = 1; this.volume = 1; this.playCount = 0; played.push(this); }
+    addEventListener() {}
+    play() { this.playCount++; return Promise.resolve(); }
+    pause() {}
+  };
+
+  try {
+    globalThis.StreamStudioSound.previewEditor(2, '/preview.wav', 1, { startSeconds: 2, endSeconds: 3 }, target);
+    assert.deepEqual(callbacks, ['EditorPreviewEnded']);
+    assert.equal(played[0].playCount, 0);
+  } finally {
+    globalThis.Audio = previousAudio;
+  }
+});
+
+test('a synchronous preview start failure propagates without leaving a stale editor entry', () => {
+  const callbacks = [];
+  const target = { invokeMethodAsync: method => { callbacks.push(method); return Promise.resolve(); } };
+  const previousAudio = globalThis.Audio;
+  globalThis.Audio = class { constructor() { throw new Error('audio construction failed'); } };
+
+  try {
+    assert.throws(
+      () => globalThis.StreamStudioSound.previewEditor(3, '/preview.wav', 1, { startSeconds: 0, endSeconds: 2 }, target),
+      /audio construction failed/,
+    );
+    globalThis.StreamStudioSound.stopAllEditorSounds();
+    assert.deepEqual(callbacks, []);
+  } finally {
+    globalThis.Audio = previousAudio;
+  }
 });
