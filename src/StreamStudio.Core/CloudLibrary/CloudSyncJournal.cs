@@ -27,6 +27,13 @@ public sealed record CloudSyncEntry
     public string? AssetId { get; init; }
     public string? Name { get; init; }
 
+    /// <summary>The first sound using this media stays canonical while it is still referenced.</summary>
+    public string? SoundId { get; init; }
+
+    /// <summary>A requested cloud name, and the studio name it was requested from, so a later studio edit takes precedence.</summary>
+    public string? RequestedName { get; init; }
+    public string? RequestedSoundName { get; init; }
+
     /// <summary>Why it stays here, in plain words.</summary>
     public string? Reason { get; init; }
 }
@@ -78,7 +85,8 @@ public sealed class CloudSyncJournal
     {
         var entry = Find(path);
         return entry is { State: CloudSyncState.Sent or CloudSyncState.KeptHere }
-            && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks && (name is null || entry.Name == name);
+            && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks
+            && (entry.State != CloudSyncState.Sent || name is null || entry.Name == name);
     }
 
     public bool Has(string assetId)
@@ -132,6 +140,57 @@ public sealed class CloudSyncJournal
         lock (_gate)
         {
             _files[Key(entry.Path)] = entry;
+            Save();
+        }
+    }
+
+    /// <summary>Keeps the sound and any newer requested name when an upload is noted, including a send already in progress.</summary>
+    public void SetUpload(CloudSyncEntry entry)
+    {
+        lock (_gate)
+        {
+            var key = Key(entry.Path);
+            var earlier = _files.GetValueOrDefault(key);
+            _files[key] = entry with
+            {
+                SoundId = entry.SoundId ?? earlier?.SoundId,
+                RequestedName = earlier?.RequestedName,
+                RequestedSoundName = earlier?.RequestedSoundName,
+            };
+            Save();
+        }
+    }
+
+    public void RememberSound(string path, string soundId)
+    {
+        lock (_gate)
+        {
+            var key = Key(path);
+            if (_files.GetValueOrDefault(key) is not { } entry || entry.SoundId == soundId) return;
+            _files[key] = entry with { SoundId = soundId };
+            Save();
+        }
+    }
+
+    public void SetRequestedName(string path, string name, string? soundName)
+    {
+        lock (_gate)
+        {
+            var key = Key(path);
+            if (_files.GetValueOrDefault(key) is not { State: CloudSyncState.Sent or CloudSyncState.Sending, AssetId: not null } entry) return;
+            _files[key] = entry with { RequestedName = name, RequestedSoundName = soundName };
+            Save();
+        }
+    }
+
+    public void ClearRequestedName(string path, string name, string? soundName)
+    {
+        lock (_gate)
+        {
+            var key = Key(path);
+            if (_files.GetValueOrDefault(key) is not { RequestedName: { } requested } entry
+                || requested != name || entry.RequestedSoundName != soundName) return;
+            _files[key] = entry with { RequestedName = null, RequestedSoundName = null };
             Save();
         }
     }

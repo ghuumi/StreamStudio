@@ -119,6 +119,8 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
     /// <summary>Runs when a library file is about to be removed, with its ID, before it is. A test uses it to make something happen part way through a clear.</summary>
     public Func<string, Task>? OnDelete { get; set; }
 
+    public Func<StartUploadRequest, Task>? OnStart { get; set; }
+
     /// <summary>Puts a file in the library that didn't come from this PC.</summary>
     public CloudAsset Seed(CloudAssetRole role, string name, CloudAssetState state = CloudAssetState.Committed, bool readOnly = false)
     {
@@ -158,10 +160,12 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
         });
     }
 
-    public Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken)
+    public async Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Requests.Add(request);
+        if (OnStart is { } hook) await hook(request);
+        cancellationToken.ThrowIfCancellationRequested();
         if (Refuse is not null) throw Refuse;
 
         var same = _assets.FirstOrDefault(a => a.Sha256 == request.Sha256 && a.Bytes == request.Bytes && a.Role == request.Role && a.Kind == request.Kind);
@@ -172,11 +176,11 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
                 var index = _assets.IndexOf(same);
                 same = _assets[index] = same with { Name = request.Name };
             }
-            return Task.FromResult(new StartUploadResponse { Asset = same, Grant = null });
+            return new StartUploadResponse { Asset = same, Grant = null };
         }
 
         var asset = same ?? Add(request, CloudAssetState.Pending);
-        return Task.FromResult(new StartUploadResponse { Asset = asset, Grant = GrantFor(asset) });
+        return new StartUploadResponse { Asset = asset, Grant = GrantFor(asset) };
     }
 
     public Task<TransferGrant> RefreshUploadGrantAsync(string assetId, CancellationToken cancellationToken) =>
@@ -338,7 +342,12 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
         return LastOutput;
     }
 
-    public void Sweep() => Sweeps++;
+    public void Sweep()
+    {
+        Sweeps++;
+        if (!Directory.Exists(paths.CloudConvertDir)) return;
+        foreach (var file in Directory.EnumerateFiles(paths.CloudConvertDir)) File.Delete(file);
+    }
 }
 
 /// <summary>Says whether a stream or a recording is running, and tells the sync when that changes.</summary>

@@ -9,7 +9,11 @@ function setup() {
   const audios = [], nodes = [], timers = new Map(), results = [];
   let next = 0;
   class Audio {
-    constructor(url) { this.url = url; this.volume = 1; this.currentTime = 0; this.duration = 10; this.readyState = 0; this.events = {}; audios.push(this); }
+    constructor(url) { this.volume = 1; this.currentTime = 0; this.duration = 10; this.readyState = 0; this.events = {}; this.assignments = []; if (url !== undefined) { this.src = url; } audios.push(this); }
+    set crossOrigin(value) { this.assignments.push(['crossOrigin', value]); this.cors = value; }
+    get crossOrigin() { return this.cors; }
+    set src(value) { this.assignments.push(['src', value]); this.url = value; }
+    get src() { return this.url; }
     addEventListener(name, fn) { this.events[name] = fn; }
     play() { return Promise.resolve(); }
     pause() { this.paused = true; }
@@ -17,7 +21,7 @@ function setup() {
   }
   const ac = {
     state: 'suspended', resume() { this.state = 'running'; return Promise.resolve(); },
-    createMediaElementSource() { const node = { connect(value) { node.to = value; }, disconnect() {} }; nodes.push(node); return node; },
+    createMediaElementSource(audio) { const node = { audio, connect(value) { node.to = value; }, disconnect() {} }; nodes.push(node); return node; },
     createGain() { const node = { gain: {}, connect(value) { node.to = value; }, disconnect() {} }; nodes.push(node); return node; },
     createDynamicsCompressor() { const node = { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect(value) { node.to = value; }, disconnect() {} }; nodes.push(node); return node; },
     destination: {},
@@ -34,7 +38,7 @@ test('trim seeks before playback and stops at the selected end, without rewritin
   const { api, audios, tick, results } = setup();
   api.play('/original.mp3', .5, { startSeconds: 2, endSeconds: 4 }, () => results.push('end'), () => results.push('error'));
   const audio = audios[0];
-  assert.equal(audio.url, '/original.mp3');
+  assert.equal(audio.src, '/original.mp3');
   assert.equal(audio.volume, .5);
   assert.equal(audio.currentTime, 2);
   audio.emit('loadedmetadata');
@@ -45,6 +49,23 @@ test('trim seeks before playback and stops at the selected end, without rewritin
   assert.equal(audio.paused, true);
   audio.emit('ended');
   assert.deepEqual(results, ['end']);
+});
+
+test('anonymous CORS is set before assigning app preview and remote overlay sources, including boosted playback', () => {
+  const { api, audios, nodes } = setup();
+  const sources = ['https://streamstudio-media.example/a%20b.mp3', '/media/a%20b.mp3?token=overlay', 'https://overlay.example/media/a.mp3?token=overlay'];
+  for (const [index, url] of sources.entries()) {
+    api.play(url, index === 2 ? .5 : 1.75);
+    const audio = audios[index];
+    assert.deepEqual(audio.assignments, [['crossOrigin', 'anonymous'], ['src', url]]);
+    assert.equal(audio.src, url);
+    assert.equal(audio.crossOrigin, 'anonymous');
+  }
+  assert.equal(nodes[0].audio, audios[0]);
+  assert.equal(nodes[1].gain.value, 1.75);
+  assert.equal(nodes[3].audio, audios[1]);
+  assert.equal(nodes[4].gain.value, 1.75);
+  assert.equal(nodes.length, 6);
 });
 
 test('boost uses a gain and limiter, while ordinary volume and stop retain their behavior', () => {

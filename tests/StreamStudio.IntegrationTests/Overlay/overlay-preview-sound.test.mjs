@@ -5,7 +5,9 @@ import { playPreviewSound, stopPreviewSounds } from '../../../src/StreamStudio.O
 // The app's own sound preview (PreviewAudioPlayer.razor) plays through playPreviewSound; Audio is faked here.
 const played = [];
 globalThis.Audio = class {
-  constructor(src) { this.src = src; this.volume = 1; this.paused = false; played.push(this); }
+  constructor(src) { this.volume = 1; this.paused = false; if (src !== undefined) { this.src = src; } played.push(this); }
+  set src(value) { this.url = value; this.corsAtSrc = this.crossOrigin; }
+  get src() { return this.url; }
   play() { return Promise.resolve(); }
   pause() { this.paused = true; }
 };
@@ -18,6 +20,16 @@ test('a sound plays from the preview address with its volume kept in range', () 
   assert.equal(played[0].src, 'http://x/m/a%20b');
   assert.equal(played[0].volume, 1);
   assert.equal(played[1].volume, 0);
+  stopPreviewSounds();
+});
+
+test('boosted app previews enable anonymous CORS before assigning the virtual host source', () => {
+  played.length = 0;
+  playPreviewSound({ type: 'sound', mediaId: 'a b', volume: 1.75, playId: 'boost' }, 'https://streamstudio-media.example/');
+
+  assert.equal(played[0].src, 'https://streamstudio-media.example/a%20b');
+  assert.equal(played[0].crossOrigin, 'anonymous');
+  assert.equal(played[0].corsAtSrc, 'anonymous');
   stopPreviewSounds();
 });
 

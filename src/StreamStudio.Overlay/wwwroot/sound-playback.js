@@ -36,7 +36,10 @@
   }
 
   function play(url, volume, trim, onEnd, onError) {
-    var audio = new Audio(url);
+    var audio = new Audio();
+    // Boosted cross-origin media is silenced by Web Audio unless CORS is set before loading.
+    audio.crossOrigin = 'anonymous';
+    if (url !== undefined && url !== null) { audio.src = url; }
     var range = bounds(trim);
     var level = Math.min(2, Math.max(0, number(volume, 1)));
     var source, gain, limiter, timer, finished = false, ready = false;

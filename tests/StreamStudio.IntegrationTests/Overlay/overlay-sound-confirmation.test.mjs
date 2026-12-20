@@ -11,7 +11,7 @@ function setup(play = () => Promise.resolve(), shared = false) {
   const results = [];
   const element = () => ({ classList: { add() {} }, style: {}, appendChild() {}, textContent: '', clientWidth: 1920, clientHeight: 1080 });
   class Audio {
-    constructor() { this.events = {}; sounds.push(this); }
+    constructor(src) { this.events = {}; if (src !== undefined) { this.src = src; } sounds.push(this); }
     addEventListener(name, fn) { this.events[name] = fn; }
     play() { return play(); }
     pause() {}
@@ -70,6 +70,8 @@ test('play ids are only names: one like __proto__ plays and stops like any other
 test('the shared player forwards trim and keeps confirmation when explicitly stopped', () => {
   const { renderer, sounds, results } = setup(undefined, true);
   renderer.handleMessage({ ...message, trim: { startSeconds: 2, endSeconds: 4 } });
+  assert.equal(sounds[0].src, '/media/sound.mp3');
+  assert.equal(sounds[0].crossOrigin, 'anonymous');
   assert.equal(sounds[0].currentTime, 2);
   renderer.handleMessage({ type: 'stopSounds' });
   assert.deepEqual(results, [['reward', false]]);
