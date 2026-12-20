@@ -717,7 +717,7 @@ public sealed class OverlayPlaywrightTests
         if (withAudioStub)
         {
             var context = await browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = 1280, Height = 720 } });
-            await context.AddInitScriptAsync("window.obsstudio = {}; window.__played = []; window.__sounds = []; window.Audio = function(src){ this.src=src; this.volume=1; this.loop=false; this.pause=function(){}; this.play=function(){ window.__played.push(this.src); return Promise.resolve(); }; window.__sounds.push(this); }; ");
+            await context.AddInitScriptAsync("window.obsstudio = {}; window.__played = []; window.__sounds = []; window.Audio = function(src){ this.volume=1; this.loop=false; this.pause=function(){}; this.play=function(){ window.__played.push(this.src); return Promise.resolve(); }; if (src !== undefined) { this.src=src; } window.__sounds.push(this); }; ");
         }
 
         return browser;

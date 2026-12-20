@@ -124,6 +124,17 @@ public sealed class CloudSyncService(
     /// canonical while it remains; aliases never rename the shared file. An unsent sound gets its name on the next send.</summary>
     public async Task<string?> RenameSoundAsync(string mediaId, string name, CancellationToken cancellationToken = default)
     {
+        string? result = null;
+        var ran = await RunAsync(pausesWhenLive: true, token => RenameCoreAsync(mediaId, name, value => result = value, token), cancellationToken);
+        if (!ran)
+        {
+            return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+        }
+        return result ?? Status.Message;
+    }
+
+    private async Task<string?> RenameCoreAsync(string mediaId, string name, Action<string?> completed, CancellationToken cancellationToken)
+    {
         var path = media.GetPath(mediaId);
         if (path is null) return null;
         var sound = SoundFor(path);

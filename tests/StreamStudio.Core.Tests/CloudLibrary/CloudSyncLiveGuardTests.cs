@@ -1,6 +1,7 @@
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.CloudLibrary;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.CloudLibrary;
 
@@ -299,6 +300,46 @@ public sealed class CloudSyncLiveGuardTests : IDisposable
         Assert.All(turnedAway, ran => Assert.False(ran));
         Assert.Equal(1, _rig.Service.Status.Sent);
         Assert.Equal(1, _rig.Api.Starts);
+    }
+
+    [Fact]
+    public async Task A_rename_is_deferred_while_live_or_while_sync_is_active_and_reconciles_the_current_name()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "First" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+            state.Soundboards[0].Sounds[0].Rename("Current"));
+        _rig.Activity.Set(StudioBusy.Streaming);
+
+        var whileLive = await _rig.Service.RenameSoundAsync(id, "Stale live call");
+
+        Assert.Contains("stream", whileLive);
+        Assert.Equal("First.mp3", Assert.Single(_rig.Api.Assets).Name);
+
+        _rig.Activity.Set(StudioBusy.Nothing);
+        var whileIdle = await _rig.Service.RenameSoundAsync(id, "Stale live call");
+        Assert.Null(whileIdle);
+        Assert.Equal("Current.mp3", Assert.Single(_rig.Api.Assets).Name);
+
+        _rig.Write(_rig.Paths.MediaDir, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.mp3", CloudSampleFiles.Mp3(2));
+        string? whileSync = null;
+        _rig.Transport.OnStage = () =>
+        {
+            _rig.Studio.Update(StudioAreas.Soundboards, state =>
+                state.Soundboards[0].Sounds[0].Rename("Newest"));
+            whileSync = _rig.Service.RenameSoundAsync(id, "Stale sync call").GetAwaiter().GetResult();
+            return Task.CompletedTask;
+        };
+
+        Assert.True(await _rig.Service.SendAsync(CancellationToken.None));
+        Assert.NotNull(whileSync);
+        Assert.Equal("Current.mp3", _rig.Api.Assets.Single(asset => asset.AssetId == _rig.Journal.Find(path)!.AssetId).Name);
+        Assert.Null(await _rig.Service.RenameSoundAsync(id, "Stale sync call"));
+        Assert.Equal("Newest.mp3", _rig.Api.Assets.Single(asset => asset.AssetId == _rig.Journal.Find(path)!.AssetId).Name);
     }
 
     [Fact]
