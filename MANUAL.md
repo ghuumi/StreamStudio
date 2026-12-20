@@ -2429,8 +2429,8 @@ next to **Browse**, and a **My recordings** button next to that (see [My recordi
    [My recordings](#my-recordings) so you can use it again anywhere.
 
 **Record again** starts over. **Discard**, **Esc** and the **×** close the window without saving: if you've
-recorded a second or more, Stream Studio asks **Throw this recording away?** first. Tab moves between the
-buttons.
+recorded a second or more, Stream Studio asks **Throw this recording away?** first. When a device or group
+list is open, **Esc** closes the list instead. Tab moves between the buttons.
 
 **Good to know**
 

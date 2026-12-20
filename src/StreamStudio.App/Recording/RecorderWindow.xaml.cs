@@ -212,7 +212,7 @@ internal sealed partial class RecorderWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (e.Key != Key.Escape || e.Handled || MicrophoneRow.IsPickingDevice || SpeakersRow.IsPickingDevice)
+        if (e.Key != Key.Escape || e.Handled || MicrophoneRow.IsPickingDevice || SpeakersRow.IsPickingDevice || GroupCombo.IsDropDownOpen)
         {
             return;
         }

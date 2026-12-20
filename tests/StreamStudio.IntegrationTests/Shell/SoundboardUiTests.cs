@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.App.Recording;
@@ -101,6 +102,50 @@ public sealed class SoundboardUiTests
             combo.SelectedItem = choices[2];
             Assert.Equal("t", groups.GroupId);
             window.CloseForHost();
+        });
+    }
+
+    [Fact]
+    public void Escape_dismisses_the_recorders_group_list_before_closing_the_recorder()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var studio = new InMemoryStudio(new StudioState { Soundboards = [new Soundboard { Id = "b", Groups = [new SoundGroup { Id = "g", Name = "Group" }] }] });
+            using var groups = new SoundboardGroupPicker(studio, "b");
+            using var session = new RecorderSession(new NoAudio(), new NoAudio(), new RecorderSettings(), Path.GetTempPath(), TimeProvider.System, soundboardGroups: groups);
+            var window = new RecorderWindow(session, NullLogger.Instance) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+            window.Show();
+            try
+            {
+                window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+                var combo = Assert.IsType<ComboBox>(window.FindName("GroupCombo"));
+                Assert.IsType<StackPanel>(window.FindName("ReviewPanel")).Visibility = Visibility.Visible;
+                combo.IsEnabled = true;
+                combo.IsDropDownOpen = true;
+                Assert.True(combo.IsDropDownOpen);
+
+                KeyEventArgs Escape(RoutedEvent routedEvent) => new(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape) { RoutedEvent = routedEvent };
+                var preview = Escape(Keyboard.PreviewKeyDownEvent);
+                combo.RaiseEvent(preview);
+                Assert.False(preview.Handled);
+                Assert.Equal(RecorderPhase.Ready, session.Phase);
+                var key = Escape(Keyboard.KeyDownEvent);
+                combo.RaiseEvent(key);
+                Assert.True(key.Handled);
+                Assert.False(combo.IsDropDownOpen);
+                Assert.Equal(RecorderPhase.Ready, session.Phase);
+                Assert.Null(groups.GroupId);
+
+                preview = Escape(Keyboard.PreviewKeyDownEvent);
+                combo.RaiseEvent(preview);
+                Assert.True(preview.Handled);
+                Assert.Equal(RecorderPhase.Done, session.Phase);
+            }
+            finally
+            {
+                window.CloseForHost();
+            }
         });
     }
 
