@@ -536,7 +536,7 @@
 
 | File | How to read it |
 |---|---|
-| [SoundboardGroupsTests.cs](../../tests/StreamStudio.Core.Tests/Sounds/SoundboardGroupsTests.cs) | Declares SoundboardGroupsTests. Methods to explore: Names\_are\_required\_unique\_across\_the\_board\_and\_case\_insensitive, Choices\_are\_in\_folder\_order\_and\_show\_the\_full\_path\_with\_new\_group\_last, Reordering\_uses\_siblings\_and\_the\_saved\_flat\_list\_not\_the\_visual\_depth. |
+| [SoundboardGroupsTests.cs](../../tests/StreamStudio.Core.Tests/Sounds/SoundboardGroupsTests.cs) | Declares SoundboardGroupsTests. Methods to explore: Names\_are\_required\_unique\_across\_the\_board\_and\_case\_insensitive, Rename\_rechecks\_board\_wide\_uniqueness\_inside\_the\_update, Choices\_are\_in\_folder\_order\_and\_show\_the\_full\_path\_with\_new\_group\_last. |
 | [SoundboardWindowControllerTests.cs](../../tests/StreamStudio.Core.Tests/Sounds/SoundboardWindowControllerTests.cs) | The pop-out soundboard, apart from drawing it: it opens only when she pops it out, closes, and opens again next time when it was open as Stream Studio quit. The window itself is a fake. Declares SoundboardWindowControllerTests. |
 | [SoundboardWindowModelTests.cs](../../tests/StreamStudio.Core.Tests/Sounds/SoundboardWindowModelTests.cs) | What the open pop-out soundboard shows and does: clicking a sound plays it exactly as the Soundboard page does, she can switch boards (a deleted one falls back to her first), and it only redraws when something she can see changed. Declares SoundboardWindowModelTests. |
 
