@@ -77,8 +77,12 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         AutomationProperties.SetName(CloseButton, SoundboardWindowPresenter.CloseName);
         _model.Changed += OnModelChanged;
         SoundButtons.AllowDrop = true;
-        SoundButtons.DragOver += (_, e) => AcceptSoundDrag(e);
-        SoundButtons.Drop += (_, e) => DropSound(e, null, null);
+        SoundButtons.DragOver += (_, e) => AcceptBothDrags(e, null);
+        SoundButtons.Drop += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(SoundDragFormat)) DropSound(e, null, null);
+            else DropGroup(e, null, null);
+        };
         SoundGroups.AllowDrop = true;
         SoundGroups.DragOver += (_, e) => AcceptGroupDrag(e, null);
         SoundGroups.Drop += (_, e) => DropGroup(e, null, null);

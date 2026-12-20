@@ -154,6 +154,17 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
 
             await Page.Locator(".sound-group[data-item-id='source'] > details > summary").DragToAsync(Page.Locator(".sound-tile-wrap[data-item-id='first']"));
             await WaitForAsync("() => !!document.querySelector('.sound-group[data-item-id=\"target\"] .group-content .sound-group[data-item-id=\"source\"]')", TimeSpan.FromSeconds(10), "the nested group", ct);
+            const string arrows = """
+                () => ['target', 'source'].map(id =>
+                    getComputedStyle(document.querySelector(`.sound-group[data-item-id="${id}"] > details > summary`), '::before').content.replaceAll('"', ''))
+                """;
+            Assert.Equal(["▾", "▸"], await Page.EvaluateAsync<string[]>(arrows));
+            await Page.Locator(".sound-group[data-item-id='source'] > details > summary").ClickAsync();
+            await WaitForAsync("() => document.querySelector('.sound-group[data-item-id=\"source\"] > details').open", TimeSpan.FromSeconds(10), "the subgroup to open", ct);
+            Assert.Equal(["▾", "▾"], await Page.EvaluateAsync<string[]>(arrows));
+            await Page.Locator(".sound-group[data-item-id='source'] > details > summary").ClickAsync();
+            await WaitForAsync("() => !document.querySelector('.sound-group[data-item-id=\"source\"] > details').open", TimeSpan.FromSeconds(10), "the subgroup to close", ct);
+            Assert.Equal(["▾", "▸"], await Page.EvaluateAsync<string[]>(arrows));
 
             await Page.Locator(".sound-group[data-item-id='source'] > details > summary").DragToAsync(Page.Locator(".sound-tile-wrap[data-item-id='unassigned']"));
             await WaitForAsync("() => !document.querySelector('.sound-group[data-item-id=\"target\"] .group-content .sound-group[data-item-id=\"source\"]') && !!document.querySelector('.sound-group[data-item-id=\"source\"]')", TimeSpan.FromSeconds(10), "the group back at the root", ct);

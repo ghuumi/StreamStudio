@@ -11,7 +11,7 @@
 .sound-group summary::-webkit-details-marker { display: none; }
 .sound-group summary::before { content: "▸"; color: var(--group-color); font-size: 20px; }
 .sound-group summary strong { overflow-wrap: anywhere; }
-.sound-group details[open] summary::before { content: "▾"; }
+.sound-group details[open] > summary::before { content: "▾"; }
 .sound-group summary span { color: var(--app-muted); font-size: 13px; }
 .sound-group summary:focus-visible { outline: 3px solid var(--app-accent); outline-offset: -3px; border-radius: 12px; }
 .sound-group summary .group-drag-handle { color: var(--app-muted); font-size: 18px; }

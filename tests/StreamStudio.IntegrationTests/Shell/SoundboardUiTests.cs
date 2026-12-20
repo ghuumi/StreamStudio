@@ -140,6 +140,55 @@ public sealed class SoundboardUiTests
         });
     }
 
+    [Fact]
+    public void The_pop_out_accepts_group_drops_on_unassigned_sound_buttons()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var board = new Soundboard
+            {
+                Id = "b",
+                Groups = [new SoundGroup { Id = "parent" }, new SoundGroup { Id = "child", ParentId = "parent" }],
+                Sounds = [new SoundItem { Id = "first" }, new SoundItem { Id = "second" }],
+            };
+            var studio = new InMemoryStudio(new StudioState { Soundboards = [board] });
+            using var model = new SoundboardWindowModel(studio, new NoEvents(), new InMemorySettings(), new NoKeys(), new NoRecorder(), new NoMedia(), TimeProvider.System, NullLogger.Instance);
+            var window = new GameSoundboardWindow(model, new InMemorySettings(), NullLogger.Instance);
+            var render = typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!;
+            render.Invoke(window, null);
+
+            var tile = window.SoundButtonsShowing[0];
+            var groupData = new DataObject("StreamStudio.Soundboard.Group", "child");
+            var over = Drag(tile, DragDrop.DragOverEvent, groupData);
+            Assert.True(over.Handled);
+            Assert.Equal(DragDropEffects.Move, over.Effects);
+            var drop = Drag(tile, DragDrop.DropEvent, groupData);
+            Assert.True(drop.Handled);
+            Assert.Null(studio.Current.Soundboards[0].Groups.Single(g => g.Id == "child").ParentId);
+
+            render.Invoke(window, null);
+            tile = window.SoundButtonsShowing[0];
+            var soundData = new DataObject("StreamStudio.Soundboard.Sound", "second");
+            over = Drag(tile, DragDrop.DragOverEvent, soundData);
+            Assert.True(over.Handled);
+            Assert.Equal(DragDropEffects.Move, over.Effects);
+            drop = Drag(tile, DragDrop.DropEvent, soundData);
+            Assert.True(drop.Handled);
+            Assert.Equal(["second", "first"], studio.Current.Soundboards[0].Sounds.Select(s => s.Id));
+            window.Close();
+        });
+    }
+
+    private static DragEventArgs Drag(UIElement target, RoutedEvent routedEvent, IDataObject data)
+    {
+        var args = (DragEventArgs)Activator.CreateInstance(typeof(DragEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, null,
+            [data, DragDropKeyStates.LeftMouseButton, DragDropEffects.Move, target, new Point()], null)!;
+        args.RoutedEvent = routedEvent;
+        target.RaiseEvent(args);
+        return args;
+    }
+
     private sealed class NoAudio : IAudioInputFactory, IAudioDeviceCatalog
     {
         public IAudioInput Open(RecorderSource source, string? deviceId) => throw new InvalidOperationException("These tests never open a device.");
