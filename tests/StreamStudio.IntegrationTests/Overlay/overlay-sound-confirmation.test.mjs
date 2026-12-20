@@ -20,7 +20,7 @@ function setup(play = () => Promise.resolve(), shared = false) {
   if (shared) vm.runInNewContext(playbackSource, sandbox);
   vm.runInNewContext(source, sandbox);
   const renderer = sandbox.window.StreamStudioOverlay.create(element(), { audio: true, soundFinished: (id, ok) => results.push([id, ok]) });
-  return { renderer, sounds, results };
+  return { renderer, sounds, results, sandbox };
 }
 
 const message = { type: 'sound', playId: 'reward', mediaId: 'sound.mp3', confirm: true };
@@ -77,4 +77,33 @@ test('the shared player forwards trim and keeps confirmation when explicitly sto
   assert.deepEqual(results, [['reward', false]]);
   sounds[0].events.ended();
   assert.deepEqual(results, [['reward', false]]);
+});
+
+test('a shared player startup exception reports failure and frees its audio slot', () => {
+  let fails = true;
+  const { renderer, results } = setup(() => {
+    if (fails) throw new Error('cannot start');
+    return Promise.resolve();
+  }, true);
+  for (let i = 0; i < 16; i++) renderer.handleMessage({ ...message, playId: `failed-${i}` });
+  assert.deepEqual(results, Array.from({ length: 16 }, (_, i) => [`failed-${i}`, false]));
+
+  fails = false;
+  for (let i = 0; i < 17; i++) renderer.handleMessage({ ...message, playId: `live-${i}` });
+  assert.deepEqual(results[16], ['live-0', false]);
+  assert.equal(results.length, 17);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.equal(results.length, 33);
+});
+
+test('synchronous shared playback completion does not leave a stale handle', () => {
+  const { renderer, results, sandbox } = setup();
+  let stops = 0;
+  sandbox.window.StreamStudioSound = {
+    play(url, volume, trim, onEnd) { onEnd(); return { stop() { stops++; } }; },
+  };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', true]]);
+  assert.equal(stops, 0);
 });
