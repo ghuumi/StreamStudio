@@ -105,6 +105,7 @@
     listen('error', function () { finish(false); });
     if (audio.readyState >= 1) { setStart(); }
     else if (range.start > 0) { try { audio.currentTime = range.start; } catch (_) { } }
+    if (finished) { return handle; }
     var promise = audio.play();
     if (promise && promise.catch) { promise.catch(function () { if (!finished) { finish(false); } }); }
     return handle;
@@ -157,20 +158,46 @@
     }
   }
 
+  function notifyEditor(id, target, method) {
+    var current = editorSounds.get(id);
+    if (!current || current.target !== target) { return; }
+    editorSounds.delete(id);
+    target.invokeMethodAsync(method).catch(function () { });
+  }
+
   function previewEditor(id, url, volume, trim, target) {
     stopEditor(id);
     if (!target) { return; }
-    var handle = play(url, volume, trim, function () { editorSounds.delete(id); target.invokeMethodAsync('EditorPreviewEnded').catch(function () { }); },
-      function () { editorSounds.delete(id); target.invokeMethodAsync('EditorPreviewFailed').catch(function () { }); });
-    editorSounds.set(id, handle);
+    var preview = { handle: null, target: target };
+    editorSounds.set(id, preview);
+    var handle;
+    try {
+      handle = play(url, volume, trim, function () { notifyEditor(id, target, 'EditorPreviewEnded'); },
+        function () { notifyEditor(id, target, 'EditorPreviewFailed'); });
+    } catch (error) {
+      if (editorSounds.get(id) === preview) { editorSounds.delete(id); }
+      throw error;
+    }
+    if (editorSounds.get(id) === preview) { preview.handle = handle; }
+    else { stop(handle); }
   }
 
   function stopEditor(id) {
     var current = editorSounds.get(id);
-    if (current) { editorSounds.delete(id); stop(current); }
+    if (current) { editorSounds.delete(id); if (current.handle) { stop(current.handle); } }
+  }
+
+  function stopAllEditorSounds() {
+    var current = Array.from(editorSounds.entries());
+    current.forEach(function (entry) {
+      var id = entry[0], preview = entry[1];
+      editorSounds.delete(id);
+      if (preview.handle) { stop(preview.handle); }
+      preview.target.invokeMethodAsync('EditorPreviewEnded').catch(function () { });
+    });
   }
 
   function editorId() { return ++editorNext; }
 
-  root.StreamStudioSound = { play: play, stop: stop, loadEditor: loadEditor, drawEditor: drawEditor, previewEditor: previewEditor, stopEditor: stopEditor, editorId: editorId };
+  root.StreamStudioSound = { play: play, stop: stop, loadEditor: loadEditor, drawEditor: drawEditor, previewEditor: previewEditor, stopEditor: stopEditor, stopAllEditorSounds: stopAllEditorSounds, editorId: editorId };
 })();
