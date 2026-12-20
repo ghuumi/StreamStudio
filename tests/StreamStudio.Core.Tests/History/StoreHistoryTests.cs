@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
@@ -153,6 +154,30 @@ public sealed class StoreHistoryTests : IDisposable
         Assert.Equal(ThemePreference.System, _settings.Current.Theme);
         Assert.Contains("Capture card", _settings.Current.DismissedDeviceShares);
         Assert.NotNull(_settings.Current.Window);
+    }
+
+    [Fact]
+    public async Task Soundboard_group_renames_merge_and_undo_and_redo_without_recording_a_duplicate()
+    {
+        var boardId = _studio.Current.Soundboards[0].Id;
+        _studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.AddRange(
+            [new SoundGroup { Id = "first", Name = "Original" }, new SoundGroup { Id = "second", Name = "Other" }]));
+
+        Assert.Equal(SoundboardGroups.GroupNameTaken, SoundboardGroups.Rename(_studio, boardId, "first", " OTHER "));
+        Assert.Empty(_history.UndoItems);
+        Assert.Null(SoundboardGroups.Rename(_studio, boardId, "first", " New "));
+        Assert.Null(SoundboardGroups.Rename(_studio, boardId, "first", " Latest "));
+        Assert.Equal(HistoryWords.RenamedGroup, Assert.Single(_history.UndoItems).Description);
+
+        var result = await _history.UndoAsync(TestContext.Current.CancellationToken);
+        Assert.True(result.Done);
+        Assert.Equal("Original", _studio.Current.Soundboards[0].Groups[0].Name);
+        Assert.Equal("Other", _studio.Current.Soundboards[0].Groups[1].Name);
+
+        result = await _history.RedoAsync(TestContext.Current.CancellationToken);
+        Assert.True(result.Done);
+        Assert.Equal("Latest", _studio.Current.Soundboards[0].Groups[0].Name);
+        Assert.Equal("Other", _studio.Current.Soundboards[0].Groups[1].Name);
     }
 
     [Fact]

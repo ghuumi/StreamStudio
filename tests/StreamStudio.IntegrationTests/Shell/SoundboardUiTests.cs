@@ -57,6 +57,47 @@ public sealed class SoundboardUiTests
     }
 
     [Fact]
+    public void A_group_rename_keeps_the_draft_and_shows_a_duplicate_found_during_the_update()
+    {
+        var board = new Soundboard
+        {
+            Id = "b",
+            Groups =
+            [
+                new SoundGroup { Id = "first", Name = "First" },
+                new SoundGroup { Id = "second", Name = "Second", ParentId = "first" },
+            ],
+        };
+        var studio = new RacingStudio(new StudioState { Soundboards = [board] });
+        var page = new StreamStudio.App.Components.Pages.Soundboard();
+        var type = page.GetType();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        type.GetProperty("Studio", flags)!.SetValue(page, studio);
+
+        void Call(string method, params object?[] args) => type.GetMethod(method, flags)!.Invoke(page, args);
+        string? Field(string name) => (string?)type.GetField(name, flags)!.GetValue(page);
+
+        Call("EditGroup", "first");
+        Call("RenameGroup", "b", "first", " SECOND ");
+        Assert.Equal(SoundboardGroups.GroupNameTaken, Field("_groupNameProblem"));
+        Assert.Equal(" SECOND ", Field("_groupNameDraft"));
+        Assert.Empty(studio.Descriptions);
+
+        studio.BeforeUpdate = () => studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups[1].Name = "RACE");
+        Call("RenameGroup", "b", "first", " rAcE ");
+        Assert.Equal(SoundboardGroups.GroupNameTaken, Field("_groupNameProblem"));
+        Assert.Equal(" rAcE ", Field("_groupNameDraft"));
+        Assert.Equal("First", studio.Current.Soundboards[0].Groups[0].Name);
+        Assert.Equal("RACE", studio.Current.Soundboards[0].Groups[1].Name);
+
+        Call("RenameGroup", "b", "first", " Updated ");
+        Assert.Null(Field("_groupNameProblem"));
+        Assert.Null(Field("_groupNameDraft"));
+        Assert.Equal("Updated", studio.Current.Soundboards[0].Groups[0].Name);
+        Assert.Equal("RACE", studio.Current.Soundboards[0].Groups[1].Name);
+    }
+
+    [Fact]
     public void The_native_naming_dialog_refuses_a_duplicate_before_create_is_available()
     {
         using var thread = new UiThread();
@@ -232,6 +273,19 @@ public sealed class SoundboardUiTests
         args.RoutedEvent = routedEvent;
         target.RaiseEvent(args);
         return args;
+    }
+
+    private sealed class RacingStudio(StudioState initial) : InMemoryStudio(initial), IStudioService
+    {
+        public Action? BeforeUpdate { get; set; }
+
+        StudioState IStudioService.Update(string area, Action<StudioState> mutate, string? description, string? mergeKey)
+        {
+            var before = BeforeUpdate;
+            BeforeUpdate = null;
+            before?.Invoke();
+            return base.Update(area, mutate, description, mergeKey);
+        }
     }
 
     private sealed class NoAudio : IAudioInputFactory, IAudioDeviceCatalog
