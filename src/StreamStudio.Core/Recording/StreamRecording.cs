@@ -212,7 +212,10 @@ internal sealed class StreamRecording : IStreamRecording
                 throw new InvalidOperationException("Streaming tools are not ready.");
             Update(s => s with { MakingClip = true, Problem = null });
             await WaitForPostRollAsync(session.FilePath, session.PostRoll, cancellationToken).ConfigureAwait(false);
-            var byteLimit = new FileInfo(session.FilePath).Length;
+            long byteLimit;
+            await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try { byteLimit = new FileInfo(session.FilePath).Length; }
+            finally { _lifecycle.Release(); }
             temporary = Path.Combine(_paths.RuntimeDir, "clip-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var snapshot = Path.Combine(temporary, "tail.mp4");

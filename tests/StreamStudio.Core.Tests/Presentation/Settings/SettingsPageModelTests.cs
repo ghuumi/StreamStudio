@@ -272,9 +272,50 @@ public sealed class SettingsPageModelTests
         Assert.Equal(SettingsPageWords.ClipPhraseProblem, rig.Model.State.ClipPhraseProblem);
 
         rig.Model.SetClipSecondsAfter("0");
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(0, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
         rig.Model.SetClipSecondsBefore("0");
-        Assert.Equal(75, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
         Assert.Equal(SettingsPageWords.ClipWindowEmpty, rig.Model.State.ClipWindowProblem);
+    }
+
+    [Fact]
+    public void Clip_window_keeps_invalid_drafts_until_the_pair_is_valid()
+    {
+        using var rig = new Rig();
+
+        rig.Model.SetClipSecondsBefore("300");
+        Assert.Equal("300", rig.Model.State.ClipBeforeDraft);
+        Assert.Equal("60", rig.Model.State.ClipAfterDraft);
+        rig.Model.SetClipSecondsAfter("10");
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(60, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Equal(SettingsPageWords.ClipWindowTooLong, rig.Model.State.ClipWindowProblem);
+
+        rig.Model.SetClipSecondsAfter("0");
+        Assert.Equal(300, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
+        Assert.Equal(0, rig.Settings.Current.StreamRecording.ClipSecondsAfter);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+        Assert.Null(rig.Model.State.ClipBeforeDraft);
+        Assert.Null(rig.Model.State.ClipAfterDraft);
+    }
+
+    [Fact]
+    public void External_clip_changes_replace_invalid_drafts_but_unrelated_changes_do_not()
+    {
+        using var rig = new Rig();
+        rig.Model.SetClipSecondsBefore("300");
+
+        rig.Settings.Update(s => s.StreamRecording.VoiceClips = true);
+        Assert.Equal("300", rig.Model.State.ClipBeforeDraft);
+        Assert.NotNull(rig.Model.State.ClipWindowProblem);
+
+        rig.Settings.Update(s => s.StreamRecording.ClipSecondsBefore = 30);
+        Assert.Null(rig.Model.State.ClipBeforeDraft);
+        Assert.Null(rig.Model.State.ClipAfterDraft);
+        Assert.Null(rig.Model.State.ClipWindowProblem);
+        Assert.Equal(30, rig.Settings.Current.StreamRecording.ClipSecondsBefore);
     }
 
     [Fact]
