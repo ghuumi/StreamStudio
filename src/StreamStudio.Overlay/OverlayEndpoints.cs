@@ -155,7 +155,7 @@ public static class OverlayEndpoints
             return false;
         }
 
-        return name is "overlay-errors.js" or "overlay-renderer.js" or "overlay-boot.js" or "overlay-interop.js" or "overlay.css"
+        return name is "overlay-errors.js" or "overlay-renderer.js" or "overlay-boot.js" or "overlay-interop.js" or "sound-playback.js" or "overlay.css"
             || ChatPlatforms.LogoFiles.Contains(name, StringComparer.Ordinal)
             || SocialNetworks.LogoFiles.Contains(name, StringComparer.Ordinal);
     }
@@ -192,6 +192,7 @@ public static class OverlayEndpoints
         <body class="streamstudio-overlay-page">
           <div id="streamstudio-overlay-root"></div>
           <script src="/overlay/assets/overlay-errors.js"></script>
+          <script src="/overlay/assets/sound-playback.js"></script>
           <script src="/overlay/assets/overlay-renderer.js"></script>
           <script src="/overlay/assets/overlay-boot.js"></script>
         </body>

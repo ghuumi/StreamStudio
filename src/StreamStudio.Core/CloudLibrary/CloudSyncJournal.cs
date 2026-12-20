@@ -25,6 +25,7 @@ public sealed record CloudSyncEntry
     public required long ModifiedTicks { get; init; }
     public required CloudSyncState State { get; init; }
     public string? AssetId { get; init; }
+    public string? Name { get; init; }
 
     /// <summary>Why it stays here, in plain words.</summary>
     public string? Reason { get; init; }
@@ -73,11 +74,11 @@ public sealed class CloudSyncJournal
     }
 
     /// <summary>True when the file is already dealt with: unchanged since it was sent, or since it was turned down.</summary>
-    public bool IsSettled(string path, long bytes, long modifiedTicks)
+    public bool IsSettled(string path, long bytes, long modifiedTicks, string? name = null)
     {
         var entry = Find(path);
         return entry is { State: CloudSyncState.Sent or CloudSyncState.KeptHere }
-            && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks;
+            && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks && (name is null || entry.Name == name);
     }
 
     public bool Has(string assetId)

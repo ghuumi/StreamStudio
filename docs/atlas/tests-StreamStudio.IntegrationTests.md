@@ -68,6 +68,7 @@
 | [overlay-preview-sound.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-preview-sound.test.mjs) | Start with: a sound plays from the preview address with its volume kept in range; stop all and a skipped alert silence only what they should; messages that are not sounds are ignored. |
 | [overlay-scenes.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-scenes.test.mjs) | Start with: a text without a list of scenes is on every scene, and one with a list only on those scenes; a text kept to some scenes stays off the stream until the live scene is known; a scene intro ends its seconds after its scene went live. |
 | [overlay-sound-confirmation.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-sound-confirmation.test.mjs) | Start with: setup; only the end of playback confirms success; an error, rejected play, or stop reports failure once. |
+| [sound-playback.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/sound-playback.test.mjs) | Start with: setup; trim seeks before playback and stops at the selected end, without rewriting the source; boost uses a gain and limiter, while ordinary volume and stop retain their behavior. |
 
 ## tests/StreamStudio.IntegrationTests/Platforms
 

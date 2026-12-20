@@ -5,6 +5,8 @@ using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Sounds;
@@ -21,6 +23,8 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private readonly ISettingsService _settings;
     private readonly ISoundKeys _keys;
     private readonly IOfflineRecording _recording;
+    private readonly ISoundRecorder? _recorder;
+    private readonly IMediaLibrary? _media;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -35,7 +39,9 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         ISoundKeys keys,
         IOfflineRecording recording,
         TimeProvider time,
-        ILogger logger)
+        ILogger logger,
+        ISoundRecorder? recorder = null,
+        IMediaLibrary? media = null)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(events);
@@ -49,6 +55,8 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         _settings = settings;
         _keys = keys;
         _recording = recording;
+        _recorder = recorder;
+        _media = media;
         _time = time;
         _logger = logger;
         _boardId = settings.Current.SoundboardWindow.BoardId;
@@ -56,6 +64,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         studio.Changed += OnStudioChanged;
         keys.Changed += OnKeysChanged;
         recording.Changed += OnRecordingChanged;
+        if (recorder is not null) recorder.Changed += OnRecordingChanged;
     }
 
     public SoundboardWindowView View { get { lock (_gate) return _view; } }
@@ -75,6 +84,45 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     }
 
     public void StopAll() => _events.StopAllSounds();
+
+    public bool SoundRecorderOpen => _recorder?.IsOpen == true;
+
+    /// <summary>Records a sound for the board showing, keeping its untouched capture so it can be refined later.</summary>
+    public async Task<string?> RecordSoundAsync(string? groupId = null)
+    {
+        if (_recorder is null || _media is null) return "The sound recorder isn't available.";
+        string? boardId;
+        lock (_gate)
+        {
+            if (_disposed) return null;
+            boardId = _view.BoardId;
+        }
+        if (boardId is null) return "Make a soundboard first.";
+        var sound = await _recorder.RecordAsync().ConfigureAwait(false);
+        if (sound is null) return null;
+        try
+        {
+            var result = await _media.ImportFileAsync(sound.OriginalFilePath ?? sound.FilePath, MediaKind.Audio).ConfigureAwait(false);
+            if (!result.Success) return result.Error ?? "That sound could not be added.";
+            _studio.Update(StudioAreas.Soundboards, state =>
+            {
+                var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
+                if (board is null) return;
+                var group = groupId is not null && board.Groups.Any(g => g.Id == groupId) ? groupId : null;
+                board.Sounds.Add(new SoundItem
+                {
+                    Name = sound.Name, MediaId = result.MediaId!, OriginalFileName = sound.Name + ".wav",
+                    Emoji = SoundboardWindowPresenter.DefaultEmoji, Color = SoundboardWindowPresenter.DefaultColor,
+                    Volume = .8, GroupId = group, Trim = sound.Trim,
+                });
+            }, HistoryWords.AddedSounds(1));
+            return null;
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
 
     /// <summary>Moves a sound in the board showing in the pop-out, in one undoable studio change.</summary>
     public bool MoveSound(string soundId, string? groupId, string? beforeSoundId = null)
@@ -164,7 +212,13 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         return true;
     }
 
-    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recording.Status);
+    private SoundboardWindowView Build()
+    {
+        var view = SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recording.Status);
+        if (_recorder is not null) view = view with { Recording = new SoundboardRecordingView("Record", "Record a sound",
+            _recorder.IsOpen ? "Recorder open…" : null, false, false, false) };
+        return view;
+    }
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {
@@ -180,6 +234,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         _studio.Changed -= OnStudioChanged;
         _keys.Changed -= OnKeysChanged;
         _recording.Changed -= OnRecordingChanged;
+        if (_recorder is not null) _recorder.Changed -= OnRecordingChanged;
         lock (_gate) _disposed = true;
     }
 }

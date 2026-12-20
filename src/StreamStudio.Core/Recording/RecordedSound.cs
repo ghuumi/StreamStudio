@@ -1,4 +1,5 @@
 using StreamStudio.Core.Common;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Recording;
 
@@ -26,6 +27,12 @@ public sealed class RecordedSound
 
     public string FilePath { get; }
 
+    /// <summary>The untouched capture when the recorder trimmed it, if available. It is not used unless a page asks for it.</summary>
+    public string? OriginalFilePath { get; init; }
+
+    /// <summary>Where the selected sound sits in the untouched capture.</summary>
+    public SoundTrim? Trim { get; init; }
+
     /// <summary>What she called it, made safe to use as a file name. The file is called this too.</summary>
     public string Name { get; }
 
@@ -42,6 +49,7 @@ public sealed class RecordedSound
     public void Discard()
     {
         SafeFile.TryDelete(FilePath);
+        if (OriginalFilePath is not null) SafeFile.TryDelete(OriginalFilePath);
         if (_ownedFolder is not null) SafeFile.TryDeleteFolder(_ownedFolder, recursive: false);
     }
 }

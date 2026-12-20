@@ -4,17 +4,20 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-renderer.js', import.meta.url), 'utf8');
+const playbackSource = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/sound-playback.js', import.meta.url), 'utf8');
 
-function setup(play = () => Promise.resolve()) {
+function setup(play = () => Promise.resolve(), shared = false) {
   const sounds = [];
   const results = [];
   const element = () => ({ classList: { add() {} }, style: {}, appendChild() {}, textContent: '', clientWidth: 1920, clientHeight: 1080 });
   class Audio {
-    constructor() { sounds.push(this); }
+    constructor() { this.events = {}; sounds.push(this); }
+    addEventListener(name, fn) { this.events[name] = fn; }
     play() { return play(); }
     pause() {}
   }
   const sandbox = { Audio, document: { createElement: element }, window: { addEventListener() {}, setInterval() { return 1; } } };
+  if (shared) vm.runInNewContext(playbackSource, sandbox);
   vm.runInNewContext(source, sandbox);
   const renderer = sandbox.window.StreamStudioOverlay.create(element(), { audio: true, soundFinished: (id, ok) => results.push([id, ok]) });
   return { renderer, sounds, results };
@@ -62,4 +65,14 @@ test('play ids are only names: one like __proto__ plays and stops like any other
   for (const playId of ['__proto__', 'constructor']) renderer.handleMessage({ ...message, playId });
   renderer.handleMessage({ type: 'stopSounds' });
   assert.deepEqual(results, [['__proto__', false], ['constructor', false]]);
+});
+
+test('the shared player forwards trim and keeps confirmation when explicitly stopped', () => {
+  const { renderer, sounds, results } = setup(undefined, true);
+  renderer.handleMessage({ ...message, trim: { startSeconds: 2, endSeconds: 4 } });
+  assert.equal(sounds[0].currentTime, 2);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
+  sounds[0].events.ended();
+  assert.deepEqual(results, [['reward', false]]);
 });

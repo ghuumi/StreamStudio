@@ -76,7 +76,8 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
             }
             foreach (var sound in board.Sounds)
             {
-                sound.Volume = Clamp01(sound.Volume);
+                sound.Volume = double.IsNaN(sound.Volume) ? 0 : Math.Clamp(sound.Volume, 0, 2);
+                sound.Trim = sound.Trim?.Normalized();
                 if (!board.Groups.Any(g => g.Id == sound.GroupId)) sound.GroupId = null;
             }
         }

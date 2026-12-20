@@ -6,6 +6,8 @@ using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Sounds;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Storage;
 
@@ -115,6 +117,25 @@ public sealed class SoundboardWindowModelTests
 
         Assert.Equal(1, _events.StopAlls);
         Assert.Empty(_events.Played);
+    }
+
+    [Fact]
+    public async Task The_popout_records_a_sound_with_its_full_capture_and_selected_group()
+    {
+        var recorder = new FakeSoundRecorder();
+        var media = new FakeMedia();
+        _studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.Add(new SoundGroup { Id = "group" }));
+        using var model = new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, _time, NullLogger.Instance, recorder, media);
+
+        Assert.Null(await model.RecordSoundAsync("group"));
+
+        Assert.Equal("original.wav", media.Imported);
+        var added = _studio.Current.Soundboards[0].Sounds.Last();
+        Assert.Equal("Cheer", added.Name);
+        Assert.Equal("group", added.GroupId);
+        Assert.Equal(1.5, added.Trim!.StartSeconds);
+        Assert.Equal("new.mp3", added.MediaId);
+        Assert.Equal("Record a sound", model.View.Recording.Name);
     }
 
     [Fact]
@@ -383,6 +404,28 @@ public sealed class SoundboardWindowModelTests
     }
 
     private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recording, _time, NullLogger.Instance);
+
+    private sealed class FakeSoundRecorder : ISoundRecorder
+    {
+        public bool IsOpen => false;
+        public event EventHandler? Changed { add { } remove { } }
+        public Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<RecordedSound?>(new RecordedSound("selected.wav", "Cheer") { OriginalFilePath = "original.wav", Trim = new SoundTrim { StartSeconds = 1.5 } });
+        public void CloseForQuit() { }
+    }
+
+    private sealed class FakeMedia : IMediaLibrary
+    {
+        public string? Imported { get; private set; }
+        public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default)
+        {
+            Imported = path;
+            return Task.FromResult(new MediaImportResult("new.mp3", MediaKind.Audio, null, null, null));
+        }
+        public string? GetPath(string? mediaId) => null;
+        public void Delete(string? mediaId) { }
+    }
 
     private static StudioState ThreeBoards() => new()
     {

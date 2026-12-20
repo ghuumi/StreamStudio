@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.History;
+using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
@@ -148,6 +149,59 @@ public sealed class StudioServiceTests : IDisposable
         Assert.Equal("group", saved.Sounds[0].GroupId);
         Assert.Equal("#ABCDEF", saved.Sounds[0].Color);
         Assert.Null(saved.Sounds[1].GroupId);
+    }
+
+    [Fact]
+    public async Task Sound_trim_and_boost_survive_reload_and_undo_without_changing_the_original()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        var time = new FakeTimeProvider();
+        var history = new UndoHistory(time, NullLogger<UndoHistory>.Instance);
+        using (var service = new StudioService(paths, time, NullLogger<StudioService>.Instance, history))
+        {
+            service.Update(StudioAreas.Soundboards, state =>
+            {
+                state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = "original.wav", Volume = .8 });
+                state.Soundboards[0].Sounds.Add(new SoundItem { Id = "other", MediaId = "other.wav" });
+            });
+            service.Update(StudioAreas.Soundboards, state =>
+            {
+                var sound = state.Soundboards[0].Sounds[0];
+                sound.Trim = new SoundTrim { StartSeconds = 1.25, EndSeconds = 3.75 };
+                sound.Volume = 1.75;
+            }, HistoryWords.TrimmedSound);
+            await service.FlushAsync();
+            var saved = service.Current.Soundboards[0].Sounds[0];
+            Assert.Equal("original.wav", saved.MediaId);
+            Assert.Equal(1.75, saved.Volume);
+            Assert.Equal(1.25, saved.Trim!.StartSeconds);
+            Assert.Equal(3.75, saved.Trim.EndSeconds);
+            Assert.Equal(.8, service.Current.Soundboards[0].Sounds[1].Volume);
+            Assert.Null(service.Current.Soundboards[0].Sounds[1].Trim);
+            Assert.True((await history.UndoAsync()).Done);
+            Assert.Null(service.Current.Soundboards[0].Sounds[0].Trim);
+            Assert.Equal(.8, service.Current.Soundboards[0].Sounds[0].Volume);
+            Assert.True((await history.RedoAsync()).Done);
+            await service.FlushAsync();
+        }
+
+        using var reloaded = new StudioService(paths, time, NullLogger<StudioService>.Instance);
+        Assert.Equal("original.wav", reloaded.Current.Soundboards[0].Sounds[0].MediaId);
+        Assert.Equal(1.75, reloaded.Current.Soundboards[0].Sounds[0].Volume);
+        Assert.Equal(3.75, reloaded.Current.Soundboards[0].Sounds[0].Trim!.EndSeconds);
+    }
+
+    [Fact]
+    public void Sound_volume_has_a_safe_boost_ceiling_and_invalid_trim_is_ignored()
+    {
+        var state = StudioState.CreateDefault();
+        state.Soundboards[0].Sounds.Add(new SoundItem { Volume = 9, Trim = new SoundTrim { StartSeconds = 4, EndSeconds = 2 } });
+        state.Soundboards[0].Sounds.Add(new SoundItem { Volume = -1, Trim = new SoundTrim { StartSeconds = -1 } });
+        StudioService.Normalize(state);
+        Assert.Equal(2, state.Soundboards[0].Sounds[0].Volume);
+        Assert.Null(state.Soundboards[0].Sounds[0].Trim);
+        Assert.Equal(0, state.Soundboards[0].Sounds[1].Volume);
+        Assert.Null(state.Soundboards[0].Sounds[1].Trim);
     }
 
     [Fact]

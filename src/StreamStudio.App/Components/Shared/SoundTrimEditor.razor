@@ -1,0 +1,196 @@
+@using System.Globalization
+@inject IJSRuntime JS
+@inject ILogger<SoundTrimEditor> Logger
+@implements IAsyncDisposable
+
+<div class="sound-trim-editor" aria-label="Trim sound">
+    <div class="ss-row"><strong>Trim sound</strong><span class="ss-muted">The original stays untouched.</span></div>
+    @if (_loading) { <p class="ss-muted" role="status">Opening sound…</p> }
+    @if (_error is not null) { <div class="ss-problem" role="alert"><span>@_error</span>@if (_duration <= 0 && !_loading) { <FluentButton Appearance="Appearance.Outline" OnClick="Retry">Try again</FluentButton> }</div> }
+    <canvas @ref="_canvas" width="576" height="64" class="sound-wave" aria-label="Sound waveform" role="img"></canvas>
+    <div class="trim-controls">
+        <label for="sound-trim-start">Start <input id="sound-trim-start" type="range" min="0" max="@Number(_duration)" step="0.01" value="@Number(_start)" disabled="@(_duration <= 0)" @oninput="ChangeStart" /><span>@Time(_start)</span></label>
+        <label for="sound-trim-end">End <input id="sound-trim-end" type="range" min="0" max="@Number(_duration)" step="0.01" value="@Number(_end)" disabled="@(_duration <= 0)" @oninput="ChangeEnd" /><span>@Time(_end)</span></label>
+    </div>
+    <div class="ss-row">
+        <FluentButton Appearance="Appearance.Outline" OnClick="Preview" Disabled="@(_duration <= 0)">@(_previewing ? "Stop preview" : "Preview trim")</FluentButton>
+        <FluentButton Appearance="Appearance.Accent" OnClick="Save" Disabled="@(_duration <= 0 || !Dirty)">Save trim</FluentButton>
+        <FluentButton Appearance="Appearance.Outline" OnClick="Reset" Disabled="@(_duration <= 0 || _start == 0 && _end == _duration)">Use whole sound</FluentButton>
+        <span class="ss-muted">Preview uses the sound and master volume.</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SoundItem Sound { get; set; } = default!;
+    [Parameter] public double MasterVolume { get; set; } = 1;
+    [Parameter] public EventCallback<SoundTrim?> SaveTrim { get; set; }
+
+    private ElementReference _canvas;
+    private DotNetObjectReference<SoundTrimEditor>? _target;
+    private int _editorId;
+    private string? _media;
+    private double _duration;
+    private double _start;
+    private double _end;
+    private double _savedStart;
+    private double? _savedEnd;
+    private double _volume;
+    private double _master;
+    private bool _loading = true;
+    private bool _previewing;
+    private bool _disposed;
+    private string? _error;
+
+    private bool Dirty => _duration > 0 && (Math.Abs(_start - _savedStart) > .001 || Math.Abs((_end == _duration ? (_savedEnd ?? _duration) : _end) - (_savedEnd ?? _duration)) > .001);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _target = DotNetObjectReference.Create(this);
+        _editorId = await JS.InvokeAsync<int>("StreamStudioSound.editorId");
+        _media = Sound.MediaId;
+        _savedStart = Sound.Trim?.StartSeconds ?? 0;
+        _savedEnd = Sound.Trim?.EndSeconds;
+        _volume = Sound.Volume;
+        _master = MasterVolume;
+        await Load();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_media is null) return;
+        if (_volume != Sound.Volume || _master != MasterVolume)
+        {
+            _volume = Sound.Volume;
+            _master = MasterVolume;
+            if (_previewing) await Stop();
+        }
+        var savedStart = Sound.Trim?.StartSeconds ?? 0;
+        var savedEnd = Sound.Trim?.EndSeconds;
+        if (savedStart != _savedStart || savedEnd != _savedEnd)
+        {
+            _savedStart = savedStart;
+            _savedEnd = savedEnd;
+            _start = Math.Min(savedStart, _duration);
+            _end = savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            if (_previewing) await Stop();
+            await Draw();
+        }
+    }
+
+    private double Minimum => Math.Min(.1, _duration);
+
+    private async Task Load()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_media)) { _error = "This sound has no file. Replace it to edit it."; return; }
+            _duration = await JS.InvokeAsync<double>("StreamStudioSound.loadEditor", MediaUrls.PreviewBaseUrl + Uri.EscapeDataString(_media), _canvas);
+            _start = Math.Min(_savedStart, _duration);
+            _end = _savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            await Draw();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            Logger.LogWarning(ex, "Couldn't open a sound for trimming");
+            _error = "Couldn't open this sound for editing. Check that its file is still available, then try again.";
+        }
+        finally
+        {
+            _loading = false;
+            if (!_disposed) StateHasChanged();
+        }
+    }
+
+    private async Task Retry()
+    {
+        _loading = true;
+        _error = null;
+        await Load();
+    }
+
+    private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Time(double value) => TimeSpan.FromSeconds(value).ToString(@"m\:ss\.ff", CultureInfo.InvariantCulture);
+
+    private async Task ChangeStart(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            _start = Math.Clamp(value, 0, _end - Minimum);
+            await Stop();
+            await Draw();
+        }
+    }
+
+    private async Task ChangeEnd(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            _end = Math.Clamp(value, _start + Minimum, _duration);
+            await Stop();
+            await Draw();
+        }
+    }
+
+    private async Task Reset()
+    {
+        _start = 0;
+        _end = _duration;
+        await Stop();
+        await Draw();
+    }
+
+    private async Task Save()
+    {
+        if (_duration <= 0 || !Dirty) return;
+        var end = Math.Abs(_end - _duration) < .01 ? (double?)null : _end;
+        await SaveTrim.InvokeAsync(_start == 0 && end is null ? null : new SoundTrim { StartSeconds = _start, EndSeconds = end });
+    }
+
+    private async Task Preview()
+    {
+        if (_previewing) { await Stop(); return; }
+        try
+        {
+            _error = null;
+            _previewing = true;
+            await JS.InvokeVoidAsync("StreamStudioSound.previewEditor", _editorId, MediaUrls.PreviewBaseUrl + Uri.EscapeDataString(_media!), Sound.Volume * MasterVolume,
+                new { startSeconds = _start, endSeconds = _end }, _target);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            _previewing = false;
+            _error = "Couldn't play this sound. Try again.";
+            Logger.LogWarning(ex, "Couldn't preview a sound trim");
+        }
+    }
+
+    [JSInvokable] public Task EditorPreviewEnded() => InvokeAsync(() => { _previewing = false; StateHasChanged(); });
+    [JSInvokable] public Task EditorPreviewFailed() => InvokeAsync(() =>
+    {
+        _previewing = false;
+        _error = "Couldn't play this sound. Try again.";
+        StateHasChanged();
+    });
+
+    private async Task Draw()
+    {
+        if (_duration > 0) await JS.InvokeVoidAsync("StreamStudioSound.drawEditor", _canvas, _duration, _start, _end);
+    }
+
+    private async Task Stop()
+    {
+        if (!_previewing) return;
+        _previewing = false;
+        await JS.InvokeVoidAsync("StreamStudioSound.stopEditor", _editorId);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_editorId == 0) return;
+        try { await JS.InvokeVoidAsync("StreamStudioSound.stopEditor", _editorId); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+        _target?.Dispose();
+    }
+}

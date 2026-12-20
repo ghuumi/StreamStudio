@@ -1,6 +1,8 @@
 let nextId = 1;
 const previews = new Map();
 const audios = new Map();
+import './sound-playback.js';
+const soundPlayer = () => globalThis.StreamStudioSound || window.StreamStudioSound;
 
 export function createPreview(root, options) {
   // The page moved on before the preview started, so its box is already gone.
@@ -43,22 +45,19 @@ export function playPreviewSound(message, baseUrl) {
   }
   if (message.type !== 'sound' || !message.mediaId) { return; }
   const id = message.playId || String(Date.now());
-  const audio = new Audio(baseUrl + encodeURIComponent(message.mediaId));
-  audio.volume = Math.max(0, Math.min(1, message.volume == null ? 1 : message.volume));
+  const audio = soundPlayer().play(baseUrl + encodeURIComponent(message.mediaId), message.volume, message.trim,
+    () => audios.delete(id), () => audios.delete(id));
   audios.set(id, audio);
-  audio.onended = () => audios.delete(id);
-  const play = audio.play();
-  if (play && play.catch) { play.catch(() => audios.delete(id)); }
 }
 
 export function stopPreviewSounds() {
-  audios.forEach(audio => { try { audio.pause(); audio.currentTime = 0; } catch { } });
+  audios.forEach(audio => { try { soundPlayer().stop(audio); } catch { } });
   audios.clear();
 }
 
 function stopPreviewSound(id) {
   const audio = audios.get(id);
   if (!audio) { return; }
-  try { audio.pause(); audio.currentTime = 0; } catch { }
+  try { soundPlayer().stop(audio); } catch { }
   audios.delete(id);
 }

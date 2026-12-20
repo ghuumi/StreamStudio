@@ -26,8 +26,8 @@ internal sealed partial class OverlayHub
             return;
         }
 
-        var volume = Clamp01(sound.Volume * _stateProvider.Current.MasterVolume);
-        var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume });
+        var volume = SoundVolume(sound);
+        var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume, trim = sound.Trim });
         if (_stateProvider.Current.SoundsOnStream)
         {
             BroadcastToSockets(message);
@@ -47,9 +47,12 @@ internal sealed partial class OverlayHub
             return;
         }
 
-        var volume = Clamp01(sound.Volume * _stateProvider.Current.MasterVolume);
-        BroadcastPreviewAudio(Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume }));
+        var volume = SoundVolume(sound);
+        BroadcastPreviewAudio(Serialize(new { type = "sound", playId = StudioIds.New(), soundId = sound.Id, mediaId = sound.MediaId, volume, trim = sound.Trim }));
     }
+
+    private double SoundVolume(SoundItem sound) =>
+        double.IsNaN(sound.Volume) || double.IsNaN(_stateProvider.Current.MasterVolume) ? 0 : Math.Clamp(sound.Volume, 0, 2) * Math.Clamp(_stateProvider.Current.MasterVolume, 0, 1);
 
     public void StopAllSounds()
     {

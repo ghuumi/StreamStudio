@@ -4,6 +4,8 @@ using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Sounds;
+using StreamStudio.Core.Sounds.Recorder;
+using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.App.Shell;
@@ -19,6 +21,9 @@ internal sealed class WpfSoundboardWindowHost(
     ISettingsService settings,
     ISoundKeys keys,
     IOfflineRecording recording,
+    IShellService shell,
+    ISoundRecorder recorder,
+    IMediaLibrary media,
     TimeProvider time,
     ILoggerFactory loggers)
     : ReconcilingWindowHost<GameSoundboardWindow, bool>(loggers.CreateLogger<WpfSoundboardWindowHost>(), "soundboard window"), ISoundboardWindowHost
@@ -30,8 +35,12 @@ internal sealed class WpfSoundboardWindowHost(
 
     protected override GameSoundboardWindow Create(bool state)
     {
-        _model = new SoundboardWindowModel(studio, events, settings, keys, recording, time, loggers.CreateLogger<SoundboardWindowModel>());
-        return new GameSoundboardWindow(_model, settings, loggers.CreateLogger<GameSoundboardWindow>());
+        _model = new SoundboardWindowModel(studio, events, settings, keys, recording, time, loggers.CreateLogger<SoundboardWindowModel>(), recorder, media);
+        return new GameSoundboardWindow(_model, settings, loggers.CreateLogger<GameSoundboardWindow>(), id =>
+        {
+            shell.ShowMainWindow();
+            shell.NavigateTo("/soundboard?sound=" + Uri.EscapeDataString(id) + "&open=" + Guid.NewGuid().ToString("N"));
+        });
     }
 
     protected override void Release()

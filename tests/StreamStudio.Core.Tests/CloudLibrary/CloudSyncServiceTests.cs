@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.CloudLibrary;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.CloudLibrary;
 
@@ -42,6 +43,38 @@ public sealed class CloudSyncServiceTests : IDisposable
         Assert.Equal(1, _rig.Api.Starts);
         Assert.Equal(CloudSyncState.Sent, _rig.Journal.Find(path)!.State);
         Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task Renaming_a_sound_uses_its_name_for_the_cloud_file_without_sending_again()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Airhorn" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal("Airhorn.mp3", Assert.Single(_rig.Api.Assets).Name);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Bigger airhorn"));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        var asset = Assert.Single(_rig.Api.Assets);
+        Assert.Equal("Bigger airhorn.mp3", asset.Name);
+        Assert.Equal("Bigger airhorn.mp3", _rig.Journal.Find(path)!.Name);
+        Assert.Single(_rig.Transport.Commits);
+        Assert.Equal("Bigger airhorn.mp3", _rig.Studio.Current.Soundboards[0].Sounds[0].OriginalFileName);
+    }
+
+    [Fact]
+    public async Task An_already_sent_sound_can_be_renamed_immediately_in_the_cloud()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Airhorn" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Null(await _rig.Service.RenameSoundAsync(id, "New name"));
+
+        Assert.Equal("New name.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Single(_rig.Transport.Commits);
     }
 
     [Theory]

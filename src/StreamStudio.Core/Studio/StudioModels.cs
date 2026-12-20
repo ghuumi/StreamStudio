@@ -209,14 +209,44 @@ public sealed class SoundItem : IStudioItem
     public string MediaId { get; set; } = "";
     public string? OriginalFileName { get; set; }
 
-    /// <summary>0..1, multiplied by <see cref="StudioState.MasterVolume"/>.</summary>
+    /// <summary>0..2 (200%), multiplied by <see cref="StudioState.MasterVolume"/>. Existing sounds default to 80%.</summary>
     public double Volume { get; set; } = 0.8;
+
+    /// <summary>The part to play, without changing the original media. Null plays the whole file.</summary>
+    public SoundTrim? Trim { get; set; }
 
     /// <summary>Global hotkey such as "Ctrl+Alt+1", or null.</summary>
     public string? Hotkey { get; set; }
 
     /// <summary>Stickers shown whenever this sound plays.</summary>
     public StickerTrigger? Stickers { get; set; }
+
+    /// <summary>Uses the same name for the sound and its file, while keeping the media ID and playback links stable.</summary>
+    public void Rename(string? name)
+    {
+        var value = name?.Trim() ?? "";
+        if (Path.GetExtension(value).ToLowerInvariant() is ".wav" or ".mp3" or ".ogg") value = Path.GetFileNameWithoutExtension(value);
+        Name = string.IsNullOrWhiteSpace(value) ? "Sound" : Recording.RecordingNames.Sanitize(value);
+        var extension = Path.GetExtension(MediaId);
+        if (string.IsNullOrEmpty(extension)) extension = Path.GetExtension(OriginalFileName);
+        if (string.IsNullOrEmpty(extension)) extension = ".wav";
+        OriginalFileName = Name + extension;
+    }
+}
+
+public sealed class SoundTrim
+{
+    public double StartSeconds { get; set; }
+    public double? EndSeconds { get; set; }
+
+    public SoundTrim? Normalized()
+    {
+        if (!double.IsFinite(StartSeconds) || EndSeconds is { } end && (!double.IsFinite(end) || end <= StartSeconds))
+            return null;
+        var start = Math.Max(0, StartSeconds);
+        if (EndSeconds is { } finish && finish <= start) return null;
+        return start == 0 && EndSeconds is null ? null : new SoundTrim { StartSeconds = start, EndSeconds = EndSeconds };
+    }
 }
 
 public sealed class Sticker : IStageItem

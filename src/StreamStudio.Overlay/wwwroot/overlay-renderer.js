@@ -937,26 +937,33 @@
     }
     if (ctx.audio.size >= MAX_AUDIO) { stopAudio(ctx, ctx.audio.keys().next().value); }
     try {
-      var audio = new Audio(mediaUrl(ctx, msg.mediaId));
-      audio.volume = clamp(pick(msg.volume, 1), 0, 1);
+      var sound = window.StreamStudioSound;
+      var audio = sound ? null : new Audio(mediaUrl(ctx, msg.mediaId));
+      if (audio) { audio.volume = clamp(pick(msg.volume, 1), 0, 1); }
       var id = String(msg.playId || Date.now());
-      ctx.audio.set(id, audio);
+      var playback = audio;
+      ctx.audio.set(id, playback);
       function finished(ok) {
-        if (ctx.audio.get(id) !== audio) { return; }
+        if (!ctx.audio.has(id)) { return; }
         ctx.audio.delete(id);
         if (msg.confirm && typeof ctx.options.soundFinished === 'function') { ctx.options.soundFinished(id, ok); }
       }
-      audio.ssFinished = finished;
-      audio.onended = function () { finished(true); };
-      audio.onerror = function () { finished(false); };
-      var p = audio.play();
-      if (p && p.catch) { p.catch(function () { finished(false); }); }
+      if (sound) {
+        playback = sound.play(mediaUrl(ctx, msg.mediaId), msg.volume, msg.trim, function () { finished(true); }, function () { finished(false); });
+        ctx.audio.set(id, playback);
+      } else {
+        audio.ssFinished = finished;
+        audio.onended = function () { finished(true); };
+        audio.onerror = function () { finished(false); };
+        var p = audio.play();
+        if (p && p.catch) { p.catch(function () { finished(false); }); }
+      }
     } catch (e) {
-      if (id && ctx.audio.get(id) === audio) { stopAudio(ctx, id); }
+      if (id && ctx.audio.has(id)) { stopAudio(ctx, id); }
       else if (msg.confirm && typeof ctx.options.soundFinished === 'function') { ctx.options.soundFinished(msg.playId, false); }
     }
   }
-  function stopAudio(ctx, id) { var a = ctx.audio.get(id); if (a) { try { a.pause(); a.currentTime = 0; } catch (e) { } a.ssFinished(false); } }
+  function stopAudio(ctx, id) { var a = ctx.audio.get(id); if (a) { if (a.stop) { a.stop(true); if (ctx.audio.has(id)) { ctx.audio.delete(id); } } else { try { a.pause(); a.currentTime = 0; } catch (e) { } if (a.ssFinished) { a.ssFinished(false); } ctx.audio.delete(id); } } }
   function stopAllAudio(ctx) { var keys = Array.from(ctx.audio.keys()); for (var i = 0; i < keys.length; i++) { stopAudio(ctx, keys[i]); } stopMusic(ctx); }
   function playMusic(ctx, screen) {
     if (!ctx.options.audio || !screen.musicMediaId) { stopMusic(ctx); return; }

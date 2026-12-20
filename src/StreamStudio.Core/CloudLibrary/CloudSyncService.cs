@@ -37,7 +37,8 @@ public sealed class CloudSyncService(
     CloudSyncJournal journal,
     ICloudFileConverter converter,
     IStudioActivity activity,
-    ILogger<CloudSyncService> logger) : ICloudLibrarySync
+    ILogger<CloudSyncService> logger,
+    IStudioStateProvider? studio = null) : ICloudLibrarySync
 {
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly Lock _gate = new();
@@ -116,6 +117,40 @@ public sealed class CloudSyncService(
 
     /// <summary>Lets a file the library turned down be looked at again.</summary>
     public void Retry(string path) => journal.Forget(path);
+
+    /// <summary>Renames an already sent sound in the library without sending its bytes again. An unsent sound gets its name on the next send.</summary>
+    public async Task<string?> RenameSoundAsync(string mediaId, string name, CancellationToken cancellationToken = default)
+    {
+        var path = media.GetPath(mediaId);
+        if (path is null || journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null } entry) return null;
+        var candidate = eligibility.Check(path, CloudAssetRole.Sound, out _);
+        if (candidate is null) return null;
+        candidate = candidate with { Name = CloudFileFormats.NameFor(name, candidate.MimeType) };
+        if (entry.Name == candidate.Name) return null;
+        string? converted = null;
+        try
+        {
+            var upload = candidate;
+            if (candidate.Conversion != CloudConversion.None)
+            {
+                if (!converter.IsAvailable) return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+                converted = await converter.ConvertAsync(candidate.Path, candidate.Conversion, cancellationToken);
+                upload = candidate with { Path = converted, Bytes = new FileInfo(converted).Length };
+            }
+            var asset = await uploader.UploadAsync(upload, null, null, null, cancellationToken);
+            journal.Set(entry with { Name = asset.Name });
+            return asset.Name == candidate.Name ? null : "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+        }
+        catch (CloudLibraryException ex)
+        {
+            logger.LogInformation("A sound's cloud name couldn't be updated: {Kind}", ex.Kind);
+            return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+        }
+        finally
+        {
+            if (converted is not null) Common.SafeFile.TryDelete(converted);
+        }
+    }
 
     /// <summary>Brings back library files that aren't on this PC yet. Anything that doesn't pass the usual checks stays in the library only.
     /// Only files the library has finished storing are brought back, never one that is still being sent to it. While a stream or a
@@ -330,6 +365,19 @@ public sealed class CloudSyncService(
 
     private bool IsVideoFile(string path) => PathGuard.IsUnder(path, paths.StreamRecordingsDir) || PathGuard.IsUnder(path, paths.StreamClipsDir);
 
+    private SoundItem? SoundFor(string path) =>
+        PathGuard.IsUnder(path, paths.MediaDir)
+            ? studio?.Current.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => string.Equals(s.MediaId, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))
+            : null;
+
+    private CloudUploadCandidate Named(CloudUploadCandidate candidate)
+    {
+        var sound = candidate.Role == CloudAssetRole.Sound ? SoundFor(candidate.Path) : null;
+        return sound is not null && !string.IsNullOrWhiteSpace(sound.Name)
+            ? candidate with { Name = CloudFileFormats.NameFor(sound.Name, candidate.MimeType) }
+            : candidate;
+    }
+
     private async Task<string?> SendCoreAsync(CloudSendScope scope, CancellationToken cancellationToken)
     {
         // Anything an earlier send left in the working folder, for example when the app was closed part way through, goes first.
@@ -339,14 +387,16 @@ public sealed class CloudSyncService(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var info = new FileInfo(path);
-            if (!info.Exists || journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks)) continue;
+            if (!info.Exists) continue;
 
             var candidate = eligibility.Check(path, role, out var problem);
             if (candidate is null)
             {
-                if (problem != CloudUploadEligibility.StillWriting) KeepHere(path, info, problem);
+                if (problem != CloudUploadEligibility.StillWriting && !journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks)) KeepHere(path, info, problem);
                 continue;
             }
+            candidate = Named(candidate);
+            if (journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks, candidate.Role == CloudAssetRole.Sound && SoundFor(path) is not null ? candidate.Name : null)) continue;
 
             string? converted = null;
             try
@@ -433,7 +483,7 @@ public sealed class CloudSyncService(
                     return false;
                 }
 
-                journal.Set(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null));
+                journal.Set(Entry(source.Path, source.Bytes, modified, CloudSyncState.Sent, asset.AssetId, null) with { Name = asset.Name });
                 return true;
             }
             catch (CloudLibraryException ex) when (ex.Kind == CloudProblemKind.NotFound && assetId is not null && attempt == 0)

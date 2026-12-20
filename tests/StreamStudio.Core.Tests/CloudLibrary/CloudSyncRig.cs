@@ -40,6 +40,8 @@ internal sealed class CloudSyncRig : IDisposable
 
     public FakeActivity Activity { get; }
 
+    public StreamStudio.Core.Tests.Storage.InMemoryStudio Studio { get; } = new();
+
     public CloudSyncJournal Journal { get; private set; } = null!;
 
     public CloudSyncService Service { get; private set; } = null!;
@@ -76,11 +78,12 @@ internal sealed class CloudSyncRig : IDisposable
             new CloudUploader(Api, Transport, TimeProvider.System),
             new CloudDownloader(Api, _http),
             Api,
-            new NoMediaLibrary(),
+            new NoMediaLibrary(Paths),
             Journal,
             Converter,
             Activity,
-            NullLogger<CloudSyncService>.Instance);
+            NullLogger<CloudSyncService>.Instance,
+            Studio);
     }
 }
 
@@ -162,7 +165,15 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
         if (Refuse is not null) throw Refuse;
 
         var same = _assets.FirstOrDefault(a => a.Sha256 == request.Sha256 && a.Bytes == request.Bytes && a.Role == request.Role && a.Kind == request.Kind);
-        if (same is { State: CloudAssetState.Committed }) return Task.FromResult(new StartUploadResponse { Asset = same, Grant = null });
+        if (same is { State: CloudAssetState.Committed })
+        {
+            if (!same.ReadOnly && same.Name != request.Name)
+            {
+                var index = _assets.IndexOf(same);
+                same = _assets[index] = same with { Name = request.Name };
+            }
+            return Task.FromResult(new StartUploadResponse { Asset = same, Grant = null });
+        }
 
         var asset = same ?? Add(request, CloudAssetState.Pending);
         return Task.FromResult(new StartUploadResponse { Asset = asset, Grant = GrantFor(asset) });
@@ -354,7 +365,7 @@ internal sealed class FakeActivity : IStudioActivity
     }
 }
 
-internal sealed class NoMediaLibrary : IMediaLibrary
+internal sealed class NoMediaLibrary(AppPaths paths) : IMediaLibrary
 {
     public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
@@ -362,7 +373,7 @@ internal sealed class NoMediaLibrary : IMediaLibrary
     public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
 
-    public string? GetPath(string? mediaId) => null;
+    public string? GetPath(string? mediaId) => mediaId is not null && File.Exists(Path.Combine(paths.MediaDir, mediaId)) ? Path.Combine(paths.MediaDir, mediaId) : null;
 
     public void Delete(string? mediaId)
     {

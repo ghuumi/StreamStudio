@@ -549,7 +549,7 @@ Open **Record** in the sidebar to record the built-in engine's current scene and
 **Videos → Stream Studio** without sending it to any platform. It shows what's being recorded, your
 sound, your scenes and a recording clock.
 
-- **Start recording** / **Stop recording**, on **Record** or **Record** in the pop-out soundboard.
+- **Start recording** / **Stop recording**, on **Record**. The pop-out soundboard's **Record** records a sound for the board instead.
   Stop recording before going live; Go Live waits until you do. The pop-out shows the recording time
   so you can start and stop without leaving your game.
 - **Pause** and **Resume**: nothing is recorded while paused, so the video has no dead time to cut
@@ -2103,6 +2103,15 @@ exactly what the overlay shows.
   choose **Group** in **✏️ Edit**. Click a group to show or hide its sounds; unassigned sounds keep
   their own colour. **Edit group** changes its name or colour; deleting a group leaves its sounds
   unassigned. Dragging and group changes can be undone. Groups work in the pop-out too.
+  To refine an existing sound, click **✏️ Edit** (or right-click it), then use **Trim sound**: move
+  **Start** and **End**, press **Preview trim**, and press **Save trim**. **Use whole sound** restores
+  the full file; Undo also puts back the previous trim. The original file is never overwritten. The
+  **Volume** slider goes from 0% to 200%: 100% is the original level, and quiet sounds can be boosted;
+  loud peaks are limited to prevent distortion. The master volume still applies to every sound. New
+  recordings made from this page keep the full capture, including quiet parts cut when you first saved;
+  older recordings can only be adjusted within the audio they already kept. A sound's name is also its
+  file name; renaming it updates the cloud library copy when it has already been sent, or uses the new
+  name the next time it is sent.
   Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
@@ -2308,13 +2317,14 @@ screen. To close it, click **×** in its top corner, **Close pop-out** on the **
 
 - Each sound is a button with its emoji, name, colour and key (**Not set** when it has none). Click it to
   play the sound, exactly like on the **Soundboard** page: on stream or only in your headphones, as
-  **On stream** or **Only me** says. The button lights up for a moment.
+  **On stream** or **Only me** says. The button lights up for a moment. Right-click a sound to open
+  its editor in Stream Studio and adjust its trim or volume.
 - Drag a sound onto another group to move it, onto another sound to put it before that sound, or onto
   **Unassigned** to take it out of a group. The change appears on the **Soundboard** page too and can
   be undone.
-- Click **Record** to start a local video recording, then use **Stop** when you're finished. The
-  recording state and clock stay in the pop-out while it runs. Pause, resume and mark controls stay
-  on **Record**, or use their keys from your game.
+- Click **Record** to open the sound recorder. Save it to add it to the board showing; if you've opened
+  a group, it is added there. The full capture is kept so you can later trim it again from **Edit**.
+  Video recording stays on **Record**, with its pause, resume and mark controls.
 - **Stop all** stops every sound that's playing.
 - With more than one board, a button for each board shows along the top. Click one to switch boards.
 - The line at the bottom says whether your sound keys work right now, with **Test keys** next to it (see

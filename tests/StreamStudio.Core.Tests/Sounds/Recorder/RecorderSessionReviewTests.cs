@@ -121,6 +121,28 @@ public sealed class RecorderSessionReviewTests
     }
 
     [Fact]
+    public async Task A_trimmed_capture_keeps_the_full_original_for_later_soundboard_edits()
+    {
+        using var rig = new SessionRig();
+        await rig.RecordToneAsync(3);
+        rig.KeepAll();
+        rig.Session.SetStart(500);
+        rig.Session.SetEnd(2000);
+        await rig.Session.SaveAsync();
+        var sound = (await rig.Session.Completion)!;
+
+        Assert.NotNull(sound.OriginalFilePath);
+        Assert.Equal(.5, sound.Trim!.StartSeconds);
+        Assert.Equal(2, sound.Trim.EndSeconds);
+        Assert.True(WavFile.TryGetFrames(await File.ReadAllBytesAsync(sound.OriginalFilePath), new FileInfo(sound.OriginalFilePath).Length, out var frames));
+        Assert.Equal(3 * 48000, frames);
+        Assert.Equal(WavFile.SizeOf(1500 * 48), new FileInfo(sound.FilePath).Length);
+
+        sound.Discard();
+        Assert.False(File.Exists(sound.OriginalFilePath));
+    }
+
+    [Fact]
     public async Task The_recording_has_a_picture_to_trim_by()
     {
         using var rig = new SessionRig();

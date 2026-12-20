@@ -32,3 +32,4 @@
 | [overlay-renderer.js](../../src/StreamStudio.Overlay/wwwroot/overlay-renderer.js) | Shared browser renderer for on-stream overlays and their in-app previews. |
 | [overlay.css](../../src/StreamStudio.Overlay/wwwroot/overlay.css) | Styles the overlay in both the broadcast browser source and the app preview. |
 | [platform-twitch.svg](../../src/StreamStudio.Overlay/wwwroot/platform-twitch.svg) | Twitch platform artwork for the overlay renderer. |
+| [sound-playback.js](../../src/StreamStudio.Overlay/wwwroot/sound-playback.js) | See sound-playback.js in src/StreamStudio.Overlay/wwwroot. |

@@ -33,6 +33,7 @@ public sealed class OverlayEndpointTests
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         var html = await ok.Content.ReadAsStringAsync();
         Assert.Contains("overlay-boot.js", html, StringComparison.Ordinal);
+        Assert.Contains("sound-playback.js", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("default-src 'none'", ok.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
         Assert.Equal("nosniff", ok.Headers.GetValues("X-Content-Type-Options").Single());
@@ -56,6 +57,7 @@ public sealed class OverlayEndpointTests
         Assert.Equal(HttpStatusCode.OK, js.StatusCode);
         Assert.Equal("text/javascript", js.Content.Headers.ContentType?.MediaType);
         Assert.Equal("nosniff", js.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/overlay/assets/sound-playback.js")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/overlay/assets/../OverlayHub.cs")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/overlay/assets/missing.js")).StatusCode);
@@ -256,6 +258,28 @@ public sealed class OverlayEndpointTests
         Assert.Single(audio);
         fx.Events.StopAllSounds();
         Assert.Contains(audio, m => m.Contains("stopSounds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sound_trim_and_boost_reach_both_routes_without_changing_alert_volume()
+    {
+        using var fx = new OverlayFixture();
+        fx.Studio.Update(StudioAreas.Soundboards, s =>
+        {
+            s.MasterVolume = .5;
+            s.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3", Volume = 2, Trim = new SoundTrim { StartSeconds = 1.5, EndSeconds = 4 } });
+        });
+        var audio = new List<string>();
+        using var sub = fx.Feed.SubscribePreviewAudio(m => { audio.Add(m); return ValueTask.CompletedTask; });
+        fx.Events.PreviewSound("sound");
+        using var preview = JsonDocument.Parse(Assert.Single(audio));
+        Assert.Equal(1, preview.RootElement.GetProperty("volume").GetDouble());
+        Assert.Equal(1.5, preview.RootElement.GetProperty("trim").GetProperty("startSeconds").GetDouble());
+        Assert.Equal(4, preview.RootElement.GetProperty("trim").GetProperty("endSeconds").GetDouble());
+        fx.Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = 1);
+        fx.Events.PreviewSound("sound");
+        using var boosted = JsonDocument.Parse(audio[1]);
+        Assert.Equal(2, boosted.RootElement.GetProperty("volume").GetDouble());
     }
 
     [Fact]

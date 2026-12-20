@@ -52,6 +52,7 @@ public static class HistoryWords
     public const string ReorderedSound = "Changed a sound's place";
     public const string ChangedSoundColour = "Changed a sound’s colour";
     public const string ChangedSoundVolume = "Changed a sound’s volume";
+    public const string TrimmedSound = "Trimmed a sound";
     public const string ChangedSoundShortcut = "Changed a sound’s shortcut";
     public const string ChangedStickersSoundShows = "Changed the stickers a sound shows";
     public const string RenamedSoundboard = "Renamed a soundboard";

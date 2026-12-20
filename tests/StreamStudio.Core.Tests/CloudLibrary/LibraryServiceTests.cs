@@ -103,6 +103,20 @@ public sealed class LibraryServiceTests
     }
 
     [Fact]
+    public async Task Starting_the_same_sound_with_a_new_name_renames_the_cloud_asset_without_reuploading()
+    {
+        var request = Request() with { Kind = CloudAssetKind.Audio, Role = CloudAssetRole.Sound, MimeType = "audio/mpeg", Name = "Airhorn.mp3" };
+        var first = await Service().StartAsync(request, CancellationToken.None);
+        _store.Lengths[$"assets/{first.Asset.AssetId}/v2.mp3"] = request.Bytes;
+        await Service().CompleteAsync(first.Asset.AssetId, CancellationToken.None);
+        var renamed = await Service().StartAsync(request with { Name = "Bigger airhorn.mp3" }, CancellationToken.None);
+        Assert.Equal(first.Asset.AssetId, renamed.Asset.AssetId);
+        Assert.Equal("Bigger airhorn.mp3", renamed.Asset.Name);
+        Assert.Null(renamed.Grant);
+        Assert.Single((await Service().ListAsync(CancellationToken.None)).Assets);
+    }
+
+    [Fact]
     public async Task Start_rejects_unsupported_formats_and_mismatched_roles()
     {
         var service = Service();

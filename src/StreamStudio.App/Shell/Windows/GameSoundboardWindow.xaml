@@ -169,7 +169,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="RecordButton" Grid.Column="1" Style="{StaticResource ToolButton}" Margin="0,0,4,0"
-                        ToolTip="Start or stop a video recording" Click="OnRecordClick">
+                        ToolTip="Record a sound for this board" Click="OnRecordClick">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="●" FontSize="9" VerticalAlignment="Center" Margin="0,0,5,1" />
                         <TextBlock x:Name="RecordText" VerticalAlignment="Center" />
