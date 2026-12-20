@@ -66,15 +66,82 @@ public sealed class CloudSyncServiceTests : IDisposable
     [Fact]
     public async Task An_already_sent_sound_can_be_renamed_immediately_in_the_cloud()
     {
-        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
-        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
         _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Airhorn" }));
         await _rig.Service.SendAsync(CancellationToken.None);
 
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("New name"));
         Assert.Null(await _rig.Service.RenameSoundAsync(id, "New name"));
 
         Assert.Equal("New name.mp3", Assert.Single(_rig.Api.Assets).Name);
         Assert.Single(_rig.Transport.Commits);
+    }
+
+    [Fact]
+    public async Task Shared_media_uses_one_canonical_name_and_alias_renames_do_not_overwrite_it()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "z-second", MediaId = id, Name = "Alias" });
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "a-first", MediaId = id, Name = "Primary" });
+        });
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Contains("shares a file", await _rig.Service.RenameSoundAsync(id, "Alias"));
+        Assert.Equal("Primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            var sounds = state.Soundboards[0].Sounds;
+            (sounds[0], sounds[1]) = (sounds[1], sounds[0]);
+            sounds.First(s => s.Id == "a-first").Rename("Renamed primary");
+        });
+        Assert.Contains("shares a file", await _rig.Service.RenameSoundAsync(id, "Stale alias name"));
+
+        Assert.Equal("Renamed primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal("Renamed primary.mp3", _rig.Journal.Find(path)!.Name);
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal("Renamed primary.mp3", Assert.Single(_rig.Api.Assets).Name);
+    }
+
+    [Fact]
+    public async Task A_stale_or_overlapping_rename_reconciles_to_the_current_canonical_name()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "a-first", MediaId = id, Name = "First" });
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "z-second", MediaId = id, Name = "Second" });
+        });
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+            state.Soundboards[0].Sounds.First(s => s.Id == "a-first").Rename("Middle"));
+
+        Task<string?>? staleCall = null;
+        _rig.Converter.OnConvert = () =>
+        {
+            _rig.Studio.Update(StudioAreas.Soundboards, state =>
+                state.Soundboards[0].Sounds.First(s => s.Id == "a-first").Rename("Newest"));
+            staleCall = _rig.Service.RenameSoundAsync(id, "Stale alias");
+            return Task.CompletedTask;
+        };
+
+        var firstResult = await _rig.Service.RenameSoundAsync(id, "Middle");
+        _rig.Converter.OnConvert = null;
+        Assert.NotNull(staleCall);
+        Assert.NotNull(await staleCall);
+        Assert.NotNull(firstResult); // canonical name changed while this rename's conversion was in flight
+
+        var canonical = "Newest.mp3";
+        Assert.NotEqual(canonical, Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal("Middle.mp3", Assert.Single(_rig.Api.Assets).Name);
+
+        Assert.Contains("shares a file", await _rig.Service.RenameSoundAsync(id, "Stale call"));
+        Assert.Equal(canonical, Assert.Single(_rig.Api.Assets).Name);
     }
 
     [Theory]

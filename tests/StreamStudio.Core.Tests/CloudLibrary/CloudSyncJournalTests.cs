@@ -103,6 +103,23 @@ public sealed class CloudSyncJournalTests : IDisposable
     }
 
     [Fact]
+    public void A_rejected_file_is_settled_regardless_of_a_new_desired_name_but_a_sent_file_is_name_sensitive()
+    {
+        var kept = Write("kept.mp3");
+        var keptEntry = Entry(kept, CloudSyncState.KeptHere) with { Name = null };
+        _journal.Set(keptEntry);
+
+        Assert.True(_journal.IsSettled(kept, keptEntry.Bytes, keptEntry.ModifiedTicks, "A new name.mp3"));
+
+        var sent = Write("sent.mp3");
+        var sentEntry = Entry(sent, CloudSyncState.Sent, AssetA) with { Name = "Old name.mp3" };
+        _journal.Set(sentEntry);
+
+        Assert.False(_journal.IsSettled(sent, sentEntry.Bytes, sentEntry.ModifiedTicks, "New name.mp3"));
+        Assert.True(_journal.IsSettled(sent, sentEntry.Bytes, sentEntry.ModifiedTicks, "Old name.mp3"));
+    }
+
+    [Fact]
     public void A_library_file_is_here_when_it_was_sent_or_brought_back_but_not_while_it_is_still_going_up()
     {
         _journal.Set(Entry(Write("sent.mp4"), CloudSyncState.Sent, AssetA));

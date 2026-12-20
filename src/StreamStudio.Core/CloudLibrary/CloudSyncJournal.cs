@@ -77,8 +77,14 @@ public sealed class CloudSyncJournal
     public bool IsSettled(string path, long bytes, long modifiedTicks, string? name = null)
     {
         var entry = Find(path);
-        return entry is { State: CloudSyncState.Sent or CloudSyncState.KeptHere }
-            && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks && (name is null || entry.Name == name);
+        if (entry is not { State: CloudSyncState.Sent or CloudSyncState.KeptHere }
+            || entry.Bytes != bytes
+            || entry.ModifiedTicks != modifiedTicks)
+        {
+            return false;
+        }
+
+        return entry.State == CloudSyncState.KeptHere || name is null || entry.Name == name;
     }
 
     public bool Has(string assetId)

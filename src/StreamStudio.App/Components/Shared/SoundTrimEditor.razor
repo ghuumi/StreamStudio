@@ -41,7 +41,14 @@
     private bool _disposed;
     private string? _error;
 
-    private bool Dirty => _duration > 0 && (Math.Abs(_start - _savedStart) > .001 || Math.Abs((_end == _duration ? (_savedEnd ?? _duration) : _end) - (_savedEnd ?? _duration)) > .001);
+    private bool Dirty => IsDirty(_duration, _start, _end, _savedStart, _savedEnd);
+
+    internal static bool IsDirty(double duration, double start, double end, double savedStart, double? savedEnd)
+    {
+        if (duration <= 0) return false;
+        var savedEndEffective = savedEnd ?? duration;
+        return Math.Abs(start - savedStart) > .001 || Math.Abs(end - savedEndEffective) > .001;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

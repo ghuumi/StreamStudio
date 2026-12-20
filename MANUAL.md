@@ -2111,7 +2111,11 @@ exactly what the overlay shows.
   recordings made from this page keep the full capture, including quiet parts cut when you first saved;
   older recordings can only be adjusted within the audio they already kept. A sound's name is also its
   file name; renaming it updates the cloud library copy when it has already been sent, or uses the new
-  name the next time it is sent.
+  name the next time it is sent. If several sounds share the same media file, one cloud name is used
+  for that shared media; it is chosen deterministically by sound ID, not by board order, so renaming
+  an alias does not overwrite it. Reordering does not change that selection; the selected sound's
+  current name is reconciled when a sync run is available. While a stream or recording is active,
+  or while another sync is running, a rename may be deferred until the next send.
   Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).

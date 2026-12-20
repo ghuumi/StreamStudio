@@ -121,30 +121,77 @@ public sealed class CloudSyncService(
     /// <summary>Renames an already sent sound in the library without sending its bytes again. An unsent sound gets its name on the next send.</summary>
     public async Task<string?> RenameSoundAsync(string mediaId, string name, CancellationToken cancellationToken = default)
     {
+        string? result = null;
+        var ran = await RunAsync(pausesWhenLive: true, token => RenameCoreAsync(mediaId, name, value => result = value, token), cancellationToken);
+        if (!ran)
+        {
+            return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+        }
+        return result ?? Status.Message;
+    }
+
+    private async Task<string?> RenameCoreAsync(string mediaId, string name, Action<string?> completed, CancellationToken cancellationToken)
+    {
         var path = media.GetPath(mediaId);
-        if (path is null || journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null } entry) return null;
+        if (path is null || journal.Find(path) is not { State: CloudSyncState.Sent, AssetId: not null } entry)
+        {
+            completed(null);
+            return null;
+        }
         var candidate = eligibility.Check(path, CloudAssetRole.Sound, out _);
-        if (candidate is null) return null;
-        candidate = candidate with { Name = CloudFileFormats.NameFor(name, candidate.MimeType) };
-        if (entry.Name == candidate.Name) return null;
+        if (candidate is null)
+        {
+            completed(null);
+            return null;
+        }
+
+        var canonical = CanonicalSoundForMediaId(mediaId);
+        if (studio is not null && canonical is null) return null;
+        var desired = canonical?.Name ?? name;
+        candidate = candidate with { Name = CloudFileFormats.NameFor(desired, candidate.MimeType) };
+        var sharedNameMessage = studio?.Current.Soundboards.SelectMany(b => b.Sounds)
+            .Count(s => string.Equals(s.MediaId, mediaId, StringComparison.OrdinalIgnoreCase)) > 1
+            && CloudFileFormats.NameFor(name, candidate.MimeType) != candidate.Name
+            ? "This sound shares a file with another sound, so the cloud library uses the shared file's selected name."
+            : null;
+        if (entry.Name == candidate.Name)
+        {
+            completed(sharedNameMessage);
+            return sharedNameMessage;
+        }
         string? converted = null;
         try
         {
             var upload = candidate;
             if (candidate.Conversion != CloudConversion.None)
             {
-                if (!converter.IsAvailable) return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+                if (!converter.IsAvailable)
+                {
+                    var unavailable = "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+                    completed(unavailable);
+                    return unavailable;
+                }
                 converted = await converter.ConvertAsync(candidate.Path, candidate.Conversion, cancellationToken);
                 upload = candidate with { Path = converted, Bytes = new FileInfo(converted).Length };
             }
             var asset = await uploader.UploadAsync(upload, null, null, null, cancellationToken);
             journal.Set(entry with { Name = asset.Name });
-            return asset.Name == candidate.Name ? null : "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+            var current = CanonicalSoundForMediaId(mediaId);
+            var currentName = current is null
+                ? candidate.Name
+                : CloudFileFormats.NameFor(current.Name, candidate.MimeType);
+            var deferred = asset.Name == candidate.Name && asset.Name == currentName
+                ? sharedNameMessage
+                : "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+            completed(deferred);
+            return deferred;
         }
         catch (CloudLibraryException ex)
         {
             logger.LogInformation("A sound's cloud name couldn't be updated: {Kind}", ex.Kind);
-            return "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+            var deferred = "The sound was renamed here. Its cloud name will be tried again the next time you send files.";
+            completed(deferred);
+            return deferred;
         }
         finally
         {
@@ -365,10 +412,23 @@ public sealed class CloudSyncService(
 
     private bool IsVideoFile(string path) => PathGuard.IsUnder(path, paths.StreamRecordingsDir) || PathGuard.IsUnder(path, paths.StreamClipsDir);
 
-    private SoundItem? SoundFor(string path) =>
-        PathGuard.IsUnder(path, paths.MediaDir)
-            ? studio?.Current.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => string.Equals(s.MediaId, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))
-            : null;
+    private SoundItem? CanonicalSoundForMediaId(string mediaId)
+    {
+        return studio?.Current.Soundboards
+            .SelectMany(b => b.Sounds)
+            .Where(s => string.Equals(s.MediaId, mediaId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(s => s.Id, StringComparer.Ordinal)
+            .ThenBy(s => s.Name, StringComparer.Ordinal)
+            .ThenBy(s => s.OriginalFileName, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    private SoundItem? SoundFor(string path)
+    {
+        if (!PathGuard.IsUnder(path, paths.MediaDir)) return null;
+        var mediaId = Path.GetFileName(path);
+        return CanonicalSoundForMediaId(mediaId);
+    }
 
     private CloudUploadCandidate Named(CloudUploadCandidate candidate)
     {

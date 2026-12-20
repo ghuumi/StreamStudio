@@ -10,6 +10,11 @@ function setup() {
   let next = 0;
   class Audio {
     constructor(url) { this.url = url; this.volume = 1; this.currentTime = 0; this.duration = 10; this.readyState = 0; this.events = {}; audios.push(this); }
+    set src(value) {
+      this.srcCrossOrigin = this.crossOrigin;
+      this.url = value;
+    }
+    get src() { return this.url; }
     addEventListener(name, fn) { this.events[name] = fn; }
     play() { return Promise.resolve(); }
     pause() { this.paused = true; }
@@ -34,6 +39,8 @@ test('trim seeks before playback and stops at the selected end, without rewritin
   const { api, audios, tick, results } = setup();
   api.play('/original.mp3', .5, { startSeconds: 2, endSeconds: 4 }, () => results.push('end'), () => results.push('error'));
   const audio = audios[0];
+  assert.equal(audio.crossOrigin, 'anonymous');
+  assert.equal(audio.srcCrossOrigin, 'anonymous');
   assert.equal(audio.url, '/original.mp3');
   assert.equal(audio.volume, .5);
   assert.equal(audio.currentTime, 2);
