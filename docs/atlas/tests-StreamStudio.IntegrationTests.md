@@ -32,6 +32,7 @@
 | [SoundTrimEditorTests.cs](../../tests/StreamStudio.IntegrationTests/Components/SoundTrimEditorTests.cs) | Declares SoundTrimEditorTests. Methods to explore: An\_end\_only\_trim\_can\_be\_removed\_with\_the\_slider\_or\_whole\_sound, Returning\_to\_the\_saved\_end\_disables\_save\_and\_undo\_restores\_the\_saved\_trim, Removing\_an\_end\_keeps\_a\_saved\_start\_and\_reset\_can\_also\_clear\_the\_start. |
 | [SoundboardDragDropTests.cs](../../tests/StreamStudio.IntegrationTests/Components/SoundboardDragDropTests.cs) | Declares SoundboardDragDropTests. Methods to explore: A\_group\_dropped\_on\_an\_occupied\_groups\_sound\_nests\_in\_that\_group, A\_sound\_dropped\_on\_another\_sound\_reorders\_before\_it, A\_sound\_dropped\_on\_another\_groups\_sound\_moves\_before\_it. |
 | [YouTubeConnectTests.cs](../../tests/StreamStudio.IntegrationTests/Components/YouTubeConnectTests.cs) | Declares YouTubeConnectTests. Methods to explore: Saved\_credentials\_are\_restored\_only\_after\_leaving\_an\_active\_connection. |
+| [soundboard-drag.test.mjs](../../tests/StreamStudio.IntegrationTests/Components/soundboard-drag.test.mjs) | Pointer and payload tests for the Soundboard's floating drag interaction. |
 
 ## tests/StreamStudio.IntegrationTests/Engine
 

@@ -19,6 +19,7 @@
 @inject IUiInterop Ui
 @inject CloudSyncService CloudSync
 @inject IToastService Toasts
+@inject IJSRuntime JS
 
 <PageTitle>Soundboard</PageTitle>
 
@@ -31,7 +32,7 @@
     </Actions>
 </PageHeader>
 
-<div class="tools-page soundboard-page @(_draggedSoundId is null ? null : "is-sound-dragging") @(_draggedGroupId is null ? null : "is-group-dragging")">
+<div @ref="_dragRoot" class="tools-page soundboard-page @(_draggedSoundId is null ? null : "is-sound-dragging") @(_draggedGroupId is null ? null : "is-group-dragging")">
     @if (_errors.Count > 0) { <div class="ss-problem" aria-live="polite"><span>⚠️</span><div>@foreach (var error in _errors) { <div>@error</div> }</div></div> }
 
     <section class="ss-card top-controls">
@@ -77,6 +78,8 @@
             {
                 <section class="unassigned-group sound-drop-target"
                          aria-label="Unassigned sounds"
+                         data-drop-board="@board.Id" data-sound-drop="inside" data-sound-group=""
+                         data-group-drop="inside" data-group-parent=""
                          @ondragover:preventDefault="true"
                          @ondrop="() => DropInUnassigned(board.Id)">
                     @if (board.Groups.Count > 0)
@@ -155,6 +158,9 @@
     private bool _revealEditor;
     private bool _revealGroupEditor;
     private System.Threading.Timer? _countdown;
+    private ElementReference _dragRoot;
+    private JsModule? _dragScript;
+    private DotNetObjectReference<Soundboard>? _dragSelf;
     private StudioState State => Studio.Current;
     private string? SelectedBoardId => State.Soundboards.Any(b => b.Id == _selectedBoardId) ? _selectedBoardId : State.Soundboards.FirstOrDefault()?.Id;
     private string SelectedBoardTab { get => SelectedBoardId is { } id ? BoardTabId(id) : string.Empty; set => _selectedBoardId = BoardIdFromTab(value); }
@@ -169,11 +175,16 @@
             var open = _openGroups.Contains(group.Id);
             <section class="sound-group sound-drop-target @(_draggedGroupId == group.Id ? "is-dragged" : null)" @key="group.Id" data-item-id="@group.Id" tabindex="0"
                      aria-label="@($"Sound group {group.Name}")"
+                     data-drop-board="@board.Id" data-sound-drop="inside" data-sound-group="@group.Id"
+                     data-group-drop="inside" data-group-parent="@group.Id"
                      @ondragover:preventDefault="true"
                      @ondrop:stopPropagation="true"
                      @ondrop="() => DropInsideGroup(board.Id, group.Id)">
                 <details open="@open">
                     <summary style="--group-color:@SoundboardWindowPresenter.Color(group.Color)" draggable="true" title="Drag to move this group"
+                             data-drag-kind="group" data-drag-id="@group.Id" data-drag-board="@board.Id"
+                             data-drop-board="@board.Id" data-sound-drop="inside" data-sound-group="@group.Id"
+                             data-group-drop="before" data-group-parent="@(group.ParentId ?? "")" data-group-before="@group.Id"
                              @onclick:preventDefault="true" @onclick="() => ToggleGroup(group.Id)"
                              @ondragstart="() => StartGroupDrag(group.Id)" @ondragend="EndDrag"
                              @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropOnGroup(board.Id, group)">
@@ -193,10 +204,9 @@
                 </div>
             </section>
         }
-        @if (_draggedGroupId is { } dragged && SoundboardGroups.CanMove(board, dragged, parentId))
-        {
-            <div class="group-order-end" @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropDraggedGroup(board.Id, parentId)">@(parentId is null ? "Drop here to move to the end" : "Drop here to move into this group")</div>
-        }
+        <div class="group-order-end"
+             data-drop-board="@board.Id" data-group-drop="inside" data-group-parent="@(parentId ?? "")"
+             @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropDraggedGroup(board.Id, parentId)">@(parentId is null ? "Drop here to move to the end" : "Drop here to move into this group")</div>
     </div>;
 
     [SupplyParameterFromQuery(Name = "sound")] public string? RequestedSound { get; set; }
@@ -208,6 +218,9 @@
             var shades = SoundboardWindowPresenter.Shades(groupColor ?? sound.Color);
             <div class="sound-tile-wrap @(_draggedSoundId == sound.Id ? "is-dragged" : null)" @key="sound.Id" data-item-id="@sound.Id" tabindex="0"
                  draggable="true" title="Drag to move this sound"
+                 data-drag-kind="sound" data-drag-id="@sound.Id" data-drag-board="@boardId"
+                 data-drop-board="@boardId" data-sound-drop="before" data-sound-group="@(groupId ?? "")" data-sound-before="@sound.Id"
+                 data-group-drop="inside" data-group-parent="@(groupId ?? "")"
                  @ondragstart="() => StartSoundDrag(sound.Id)"
                  @ondragend="EndDrag"
                  @ondragover:preventDefault="true"
@@ -226,6 +239,7 @@
 
     protected override void OnInitialized()
     {
+        _dragScript = new JsModule(JS, "./js/soundboard-drag.js");
         _sounds = new StudioItemList<SoundItem>(Studio, StudioItemKinds.Sounds);
         Watch(Studio);
         Watch(Overlay);
@@ -373,13 +387,20 @@
         if (_draggedGroupId is not null) { DropDraggedGroup(boardId, groupId); return; }
         var soundId = _draggedSoundId;
         EndDrag();
+        if (soundId is not null) MoveSound(boardId, soundId, groupId, beforeSoundId);
+    }
+
+    private bool MoveSound(string boardId, string soundId, string? groupId, string? beforeSoundId = null)
+    {
         var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
-        if (soundId is null || board is null || !StudioActions.SoundMoveWouldChange(State, boardId, soundId, groupId, beforeSoundId)) return;
+        if (board is null || !StudioActions.SoundMoveWouldChange(State, boardId, soundId, groupId, beforeSoundId)) return false;
         var sound = board.Sounds.First(s => s.Id == soundId);
         var description = sound.GroupId == groupId ? HistoryWords.ReorderedSound : HistoryWords.MovedSoundToAnotherGroup;
+        var moved = false;
         Studio.Update(StudioAreas.Soundboards, state =>
-            StudioActions.MoveSound(state, boardId, soundId, groupId, beforeSoundId), description);
-        if (groupId is not null) _openGroups.Add(groupId);
+            moved = StudioActions.MoveSound(state, boardId, soundId, groupId, beforeSoundId), description);
+        if (moved && groupId is not null) _openGroups.Add(groupId);
+        return moved;
     }
 
     private void DropOnGroup(string boardId, SoundGroup group)
@@ -407,19 +428,43 @@
         MoveGroup(boardId, id, parentId, beforeId);
     }
 
-    private void MoveGroup(string boardId, string groupId, string? parentId, string? beforeId = null)
+    private bool MoveGroup(string boardId, string groupId, string? parentId, string? beforeId = null)
     {
         var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
-        if (board is null || !SoundboardGroups.WouldMove(board, groupId, parentId, beforeId)) return;
+        if (board is null || !SoundboardGroups.WouldMove(board, groupId, parentId, beforeId)) return false;
+        var moved = false;
         Studio.Update(StudioAreas.Soundboards, state =>
         {
-            if (state.Soundboards.FirstOrDefault(b => b.Id == boardId) is { } target) SoundboardGroups.Move(target, groupId, parentId, beforeId);
+            if (state.Soundboards.FirstOrDefault(b => b.Id == boardId) is { } target) moved = SoundboardGroups.Move(target, groupId, parentId, beforeId);
         }, HistoryWords.MovedGroup);
-        if (parentId is not null) _openGroups.Add(parentId);
+        if (moved && parentId is not null) _openGroups.Add(parentId);
+        return moved;
+    }
+
+    [JSInvokable]
+    public bool DropSoundFromJs(string boardId, string soundId, string? groupId, string? beforeSoundId)
+    {
+        var moved = MoveSound(boardId, soundId, groupId, beforeSoundId);
+        if (moved) Redraw();
+        return moved;
+    }
+
+    [JSInvokable]
+    public bool DropGroupFromJs(string boardId, string groupId, string? parentId, string? beforeGroupId)
+    {
+        var moved = MoveGroup(boardId, groupId, parentId, beforeGroupId);
+        if (moved) Redraw();
+        return moved;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender && _dragScript is { } script)
+        {
+            _dragSelf ??= DotNetObjectReference.Create(this);
+            await script.TryInvokeVoidAsync("attach", _dragRoot, _dragSelf);
+        }
+
         var target = _revealGroupEditor && SelectedBoard?.Groups.Any(g => g.Id == _editingGroupId) == true
             ? "#group-editor"
             : _revealEditor && EditingSound is not null ? "#sound-editor" : null;
@@ -541,6 +586,12 @@
         if (State.Soundboards.Count <= 1) return;
         var index = State.Soundboards.FindIndex(b => b.Id == id); if (index < 0) return; var deleted = State.Soundboards[index];
         Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.RemoveAll(b => b.Id == id), HistoryWords.Deleted(deleted.Name)); _selectedBoardId = State.Soundboards.FirstOrDefault()?.Id;
+    }
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        if (_dragScript is { } script) await script.ReleaseAsync("detach", _dragRoot);
+        _dragSelf?.Dispose();
     }
 
     protected override void Dispose(bool disposing)

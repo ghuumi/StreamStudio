@@ -2101,7 +2101,9 @@ exactly what the overlay shows.
   to make a group inside another, as far down as you like (for example, **Greetings** → **Tony
   Soprano** → **Sarcastic**). Group names must be different on the same board, even in different
   folders; capitals don't make them different. Drag a sound onto a group to move it, onto another
-  sound to put it before it, or onto **Unassigned** to take it out. Drag a group header onto another
+  sound to put it before it, or onto **Unassigned** to take it out. On the Soundboard page, the picked
+  card lifts above the page and follows your pointer; a valid target lights up, and letting go outside
+  one smoothly puts the card back. Drag a group header onto another
   header to put it before that group; use the end of a list to move it to the end. Open a group and
   drop another group inside it to nest it, or choose **Parent group** in **Edit group**. The same
   moves work in the pop-out. Click a group to show or hide it; unassigned sounds keep their own
