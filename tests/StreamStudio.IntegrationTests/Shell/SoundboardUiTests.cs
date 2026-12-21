@@ -213,6 +213,7 @@ public sealed class SoundboardUiTests
             typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!.Invoke(window, null);
 
             Assert.Equal("Record a sound", AutomationProperties.GetName(Assert.IsType<Button>(window.FindName("RecordButton"))));
+            Assert.Equal("Record sound", Assert.IsType<TextBlock>(window.FindName("RecordText")).Text);
             Assert.Equal(Visibility.Visible, Assert.IsType<Button>(window.FindName("NewGroupButton")).Visibility);
             Assert.Single(window.GroupHeadersShowing);
             window.GroupHeadersShowing[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -223,6 +224,76 @@ public sealed class SoundboardUiTests
             Assert.IsType<Button>(window.FindName("RecordButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(1, recorder.Calls);
             window.Close();
+        });
+    }
+
+    [Fact]
+    public void Focused_sound_buttons_edit_from_the_menu_key_or_shift_f10_without_playing_and_video_is_separate()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var board = new Soundboard { Id = "b", Sounds = [new SoundItem { Id = "s", Name = "Sound" }] };
+            var studio = new InMemoryStudio(new StudioState { Soundboards = [board] });
+            var events = new NoEvents();
+            var recorder = new NoRecorder();
+            var video = new NoVideo();
+            using var model = new SoundboardWindowModel(studio, events, new InMemorySettings(), new NoKeys(), recorder, new NoMedia(), TimeProvider.System, NullLogger.Instance, video);
+            var edits = new List<string>();
+            var window = new GameSoundboardWindow(model, new InMemorySettings(), NullLogger.Instance, edits.Add)
+            {
+                Left = -32000, Top = -32000,
+            };
+            typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!.Invoke(window, null);
+            window.Show();
+            try
+            {
+                window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+                Assert.False(window.IsActive);
+                var sound = Assert.Single(window.SoundButtonsShowing);
+                Assert.True(sound.Focusable);
+                Assert.True(sound.IsTabStop);
+                FocusManager.SetFocusedElement(window, sound);
+                Assert.Same(sound, FocusManager.GetFocusedElement(window));
+                Assert.Contains("Shift+F10", Assert.IsType<string>(sound.ToolTip));
+                Assert.Contains("Menu key", AutomationProperties.GetHelpText(sound));
+
+                KeyEventArgs KeyInput(Key key) => new(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                var menu = KeyInput(Key.Apps);
+                sound.RaiseEvent(menu);
+                Assert.True(menu.Handled);
+                Assert.Equal(["s"], edits);
+
+                var editKey = typeof(GameSoundboardWindow).GetMethod("IsSoundEditKey", BindingFlags.Static | BindingFlags.NonPublic)!;
+                bool EditKey(Key key, ModifierKeys modifiers) => (bool)editKey.Invoke(null, [key, modifiers])!;
+                Assert.True(EditKey(Key.F10, ModifierKeys.Shift));
+                Assert.False(EditKey(Key.F10, ModifierKeys.None));
+                Assert.False(EditKey(Key.F10, ModifierKeys.Control));
+                Assert.False(EditKey(Key.F10, ModifierKeys.Alt | ModifierKeys.Shift));
+                Assert.False(EditKey(Key.Apps, ModifierKeys.Shift));
+                var enter = KeyInput(Key.Enter);
+                sound.RaiseEvent(enter);
+                Assert.False(enter.Handled);
+                Assert.Equal(["s"], edits);
+                Assert.Equal(0, events.Plays);
+
+                var button = Assert.IsType<Button>(window.FindName("VideoButton"));
+                Assert.True(button.IsEnabled);
+                Assert.Equal("Start video recording", AutomationProperties.GetName(button));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, video.Calls);
+                Assert.Equal(0, recorder.Calls);
+                Assert.Equal("Stop video recording", AutomationProperties.GetName(button));
+                Assert.Equal("Recording · 0:05", Assert.IsType<TextBlock>(window.FindName("VideoStatusText")).Text);
+                Assert.Equal("Record sound", Assert.IsType<TextBlock>(window.FindName("RecordText")).Text);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(2, video.Calls);
+                Assert.Equal("Start video recording", AutomationProperties.GetName(button));
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
@@ -314,10 +385,31 @@ public sealed class SoundboardUiTests
 
     private sealed class NoEvents : IStudioEvents
     {
-        public void PlaySound(string soundId) { }
+        public int Plays { get; private set; }
+        public void PlaySound(string soundId) { Plays++; }
         public void PreviewSound(string soundId) { }
         public void StopAllSounds() { }
         public void Celebrate(string goalId) { }
+    }
+
+    private sealed class NoVideo : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; private set; } = new();
+        public int Calls { get; private set; }
+        public event EventHandler? Changed;
+
+        public Task ToggleAsync(CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            Status = Status.Phase == StreamRecordingPhase.Recording ? new() : new(Phase: StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(5));
+            Changed?.Invoke(this, EventArgs.Empty);
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
     }
 
     private sealed class NoMedia : IMediaLibrary

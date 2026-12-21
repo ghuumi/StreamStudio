@@ -5,7 +5,7 @@
 Each page lists tracked files by folder. Notes come from source summaries, declarations, operations, test names, and asset descriptions. They are reading aids, not a complete API reference. Generated atlas pages are not indexed.
 
 - [Repository](Repository.md) (47 files)
-- [src/StreamStudio.App](src-StreamStudio.App.md) (283 files)
+- [src/StreamStudio.App](src-StreamStudio.App.md) (284 files)
 - [src/StreamStudio.CloudLibrary.Contracts](src-StreamStudio.CloudLibrary.Contracts.md) (4 files)
 - [src/StreamStudio.CloudLibrary](src-StreamStudio.CloudLibrary.md) (11 files)
 - [src/StreamStudio.Core](src-StreamStudio.Core.md) (405 files)
@@ -17,7 +17,7 @@ Each page lists tracked files by folder. Notes come from source summaries, decla
 - [src/StreamStudio.StorageBuddy.Core](src-StreamStudio.StorageBuddy.Core.md) (7 files)
 - [tests/StreamStudio.Core.Tests](tests-StreamStudio.Core.Tests.md) (336 files)
 - [tests/StreamStudio.Engine.Tests](tests-StreamStudio.Engine.Tests.md) (54 files)
-- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (85 files)
+- [tests/StreamStudio.IntegrationTests](tests-StreamStudio.IntegrationTests.md) (86 files)
 - [tests/StreamStudio.Overlay.Tests](tests-StreamStudio.Overlay.Tests.md) (5 files)
 - [tests/StreamStudio.StorageBuddy.Tests](tests-StreamStudio.StorageBuddy.Tests.md) (4 files)
 - [tests/StreamStudio.TestGame](tests-StreamStudio.TestGame.md) (2 files)

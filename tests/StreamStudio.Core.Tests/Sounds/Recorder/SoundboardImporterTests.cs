@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Audio;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
@@ -167,6 +169,69 @@ public sealed class SoundboardImporterTests : IDisposable
         Assert.Equal(750, Assert.Single(_rig.Library.List()).DurationMs);
         Assert.Equal(bytes, File.ReadAllBytes(MediaFile(media)));
         Assert.Equal(new ImportOutcome(1, 0, 1, 0), await Importer(new FakeStudio(state)).ImportAsync());
+    }
+
+    [Theory]
+    [InlineData(0.25, 0.75)]
+    [InlineData(0.25, null)]
+    public void A_trimmed_wav_copies_only_the_selected_samples_and_has_the_exact_file_length(double start, double? end)
+    {
+        const int rate = 48000;
+        const int frames = rate * 3 / 2;
+        var wav = WavFile.Render(Tone.Stereo(rate, 440, 0.5, 1.5), 0, frames);
+        var source = new byte[wav.Length + 12];
+        wav.CopyTo(source, 0);
+        Encoding.ASCII.GetBytes("JUNK").CopyTo(source, wav.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(wav.Length + 4), 4);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(wav.Length + 8), 1234);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(4), source.Length - 8);
+        var media = PlaceMedia(".wav", source);
+        var sound = Sound(media, "Trimmed");
+        sound.Trim = new SoundTrim { StartSeconds = start, EndSeconds = end };
+
+        var snapshot = SoundboardSoundFiles.Read(Board(sound), _rig.Paths.MediaDir, Path.Combine(_rig.Folder, "trims"), "not-used");
+        var file = Assert.Single(snapshot.Files);
+        var exported = File.ReadAllBytes(file.Path);
+        var first = (int)(start * rate);
+        var last = end is { } finish ? (int)(finish * rate) : frames;
+        var length = (last - first) * 4;
+
+        Assert.Equal(WavFile.SizeOf(last - first), new FileInfo(file.Path).Length);
+        Assert.Equal(WavFile.SizeOf(last - first), exported.Length);
+        Assert.Equal(exported.Length - 8, BinaryPrimitives.ReadInt32LittleEndian(exported.AsSpan(4)));
+        Assert.Equal(length, BinaryPrimitives.ReadInt32LittleEndian(exported.AsSpan(40)));
+        Assert.Equal(source.AsSpan(WavFile.HeaderBytes + first * 4, length).ToArray(), exported.AsSpan(WavFile.HeaderBytes).ToArray());
+        Assert.True(WavFile.TryGetFrames(exported, exported.Length, out var selectedFrames));
+        Assert.Equal(last - first, selectedFrames);
+        Assert.True(WavFile.TryGetDuration(exported, exported.Length, out var duration));
+        Assert.Equal((last - first) * 1000 / rate, duration);
+        Assert.Equal(source, File.ReadAllBytes(MediaFile(media)));
+    }
+
+    [Fact]
+    public void An_odd_sized_wav_selection_has_one_padding_byte_and_no_unselected_samples()
+    {
+        var source = WavFile.Render(Tone.Silence(2), 0, 2);
+        BinaryPrimitives.WriteInt16LittleEndian(source.AsSpan(22), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(24), 8);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(28), 8);
+        BinaryPrimitives.WriteInt16LittleEndian(source.AsSpan(32), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(source.AsSpan(34), 8);
+        for (var i = 0; i < 8; i++) source[WavFile.HeaderBytes + i] = (byte)(i + 1);
+        var media = PlaceMedia(".wav", source);
+        var sound = Sound(media, "Mono");
+        sound.Trim = new SoundTrim { StartSeconds = 0.25, EndSeconds = 0.625 };
+
+        var snapshot = SoundboardSoundFiles.Read(Board(sound), _rig.Paths.MediaDir, Path.Combine(_rig.Folder, "trims"), null);
+        var file = Assert.Single(snapshot.Files);
+        var exported = File.ReadAllBytes(file.Path);
+
+        Assert.Equal(WavFile.HeaderBytes + 4, new FileInfo(file.Path).Length);
+        Assert.Equal(exported.Length - 8, BinaryPrimitives.ReadInt32LittleEndian(exported.AsSpan(4)));
+        Assert.Equal(3, BinaryPrimitives.ReadInt32LittleEndian(exported.AsSpan(40)));
+        Assert.Equal(new byte[] { 3, 4, 5, 0 }, exported.AsSpan(WavFile.HeaderBytes).ToArray());
+        Assert.True(WavFile.TryGetDuration(exported, exported.Length, out var duration));
+        Assert.Equal(375, duration);
     }
 
     [Fact]

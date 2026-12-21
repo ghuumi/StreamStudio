@@ -28,6 +28,7 @@
 | File | How to read it |
 |---|---|
 | [JsModuleTests.cs](../../tests/StreamStudio.IntegrationTests/Components/JsModuleTests.cs) | How a component's script (the app's JsModule ) is let go of while the page is still busy with it: a call that hasn't gone yet never reaches the page afterwards, letting go never waits for the page, and the last call goes after the ones before it. Declares JsModuleTests. |
+| [SoundSelectionTests.cs](../../tests/StreamStudio.IntegrationTests/Components/SoundSelectionTests.cs) | Declares SoundSelectionTests. Methods to explore: Options\_keep\_button\_ids\_and\_restore\_linked\_or\_media\_only\_choices, Goals\_and\_timers\_select\_and\_restore\_the\_exact\_duplicate, Alerts\_restore\_the\_linked\_button\_and\_keep\_imported\_media\_and\_name. |
 | [SoundTrimEditorTests.cs](../../tests/StreamStudio.IntegrationTests/Components/SoundTrimEditorTests.cs) | Declares SoundTrimEditorTests. Methods to explore: An\_end\_only\_trim\_can\_be\_removed\_with\_the\_slider\_or\_whole\_sound, Returning\_to\_the\_saved\_end\_disables\_save\_and\_undo\_restores\_the\_saved\_trim, Removing\_an\_end\_keeps\_a\_saved\_start\_and\_reset\_can\_also\_clear\_the\_start. |
 | [SoundboardDragDropTests.cs](../../tests/StreamStudio.IntegrationTests/Components/SoundboardDragDropTests.cs) | Declares SoundboardDragDropTests. Methods to explore: A\_group\_dropped\_on\_an\_occupied\_groups\_sound\_nests\_in\_that\_group, A\_sound\_dropped\_on\_another\_sound\_reorders\_before\_it, A\_sound\_dropped\_on\_another\_groups\_sound\_moves\_before\_it. |
 | [YouTubeConnectTests.cs](../../tests/StreamStudio.IntegrationTests/Components/YouTubeConnectTests.cs) | Declares YouTubeConnectTests. Methods to explore: Saved\_credentials\_are\_restored\_only\_after\_leaving\_an\_active\_connection. |
@@ -70,7 +71,7 @@
 | [overlay-preview-sound.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-preview-sound.test.mjs) | Start with: a sound plays from the preview address with its volume kept in range; boosted app previews enable anonymous CORS before assigning the virtual host source; app sound and editor previews share the selected boundaries. |
 | [overlay-scenes.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-scenes.test.mjs) | Start with: a text without a list of scenes is on every scene, and one with a list only on those scenes; a text kept to some scenes stays off the stream until the live scene is known; a scene intro ends its seconds after its scene went live. |
 | [overlay-sound-confirmation.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/overlay-sound-confirmation.test.mjs) | Start with: setup; only the end of playback confirms success; an error, rejected play, or stop reports failure once. |
-| [sound-playback.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/sound-playback.test.mjs) | Start with: near; setup; trim seeks before playback and stops at the selected end, without rewriting the source. |
+| [sound-playback.test.mjs](../../tests/StreamStudio.IntegrationTests/Overlay/sound-playback.test.mjs) | Start with: near; setup; response. |
 
 ## tests/StreamStudio.IntegrationTests/Platforms
 

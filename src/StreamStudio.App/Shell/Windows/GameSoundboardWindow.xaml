@@ -6,7 +6,7 @@
         Title="Stream Studio soundboard"
         Width="360" Height="320" MinWidth="220" MinHeight="150"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        ShowInTaskbar="False" ShowActivated="False" Topmost="True" Focusable="False"
+        ShowInTaskbar="False" ShowActivated="False" Topmost="True" Focusable="True"
         WindowStartupLocation="Manual"
         FontFamily="Segoe UI" Foreground="#F7F2FF"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -51,10 +51,17 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
+        <Style x:Key="VideoButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="Background" Value="#B91C1C" />
+            <Setter Property="BorderBrush" Value="#F87171" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
         <!-- A sound: its colour, emoji, name and key. Tag "playing" lights it up for a moment after a click. -->
         <Style x:Key="SoundButton" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="IsTabStop" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="#FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
@@ -72,10 +79,15 @@
                             </Border>
                             <Border x:Name="Glow" CornerRadius="8" Background="#38FFFFFF" BorderBrush="#FFFFFF" BorderThickness="2"
                                     IsHitTestVisible="False" Visibility="Collapsed" />
+                            <Border x:Name="Focus" CornerRadius="8" BorderBrush="#FFFFFF" BorderThickness="2" Margin="2"
+                                    IsHitTestVisible="False" Visibility="Collapsed" />
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Box" Property="BorderBrush" Value="#F7F2FF" />
+                            </Trigger>
+                            <Trigger Property="IsFocused" Value="True">
+                                <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Box" Property="Opacity" Value="0.85" />
@@ -192,6 +204,10 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <StackPanel Margin="2,0,8,0">
                     <TextBlock x:Name="KeysStatusText" Style="{StaticResource ToolLabel}" TextWrapping="Wrap" />
                     <TextBlock x:Name="RecordingStatusText" FontSize="11.5" Foreground="#C9C1D9"
@@ -199,6 +215,12 @@
                 </StackPanel>
                 <Button x:Name="TestButton" Grid.Column="1" Style="{StaticResource ToolButton}" Click="OnTestClick" Visibility="Collapsed">
                     <TextBlock x:Name="TestText" VerticalAlignment="Center" />
+                </Button>
+                <TextBlock x:Name="VideoStatusText" Grid.Row="1" Margin="2,2,8,0" FontSize="11.5" Foreground="#C9C1D9"
+                           TextWrapping="Wrap" VerticalAlignment="Center" Visibility="Collapsed" />
+                <Button x:Name="VideoButton" Grid.Row="1" Grid.Column="1" Style="{StaticResource ToolButton}" Margin="0,4,0,0"
+                        ToolTip="Start or stop local video recording" Click="OnVideoClick">
+                    <TextBlock x:Name="VideoText" VerticalAlignment="Center" />
                 </Button>
             </Grid>
 

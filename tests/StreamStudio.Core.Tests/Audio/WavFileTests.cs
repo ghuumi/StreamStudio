@@ -140,6 +140,28 @@ public sealed class WavFileTests
     }
 
     [Fact]
+    public void A_shared_gain_keeps_selections_at_the_same_level_as_the_full_recording()
+    {
+        var stereo = Tone.Silence(6000);
+        Tone.Fill(stereo, 0, 1000, 2f, -2f);
+        Tone.Fill(stereo, 3000, 5000, 0.5f, -0.5f);
+
+        var gain = WavFile.GainFor(stereo);
+        using var file = new MemoryStream();
+        WavFile.Write(file, stereo, 3000, 5000, gain);
+        var selected = WavFile.Render(stereo, 3000, 5000, gain);
+        var full = WavFile.Render(stereo, 0, 6000, gain);
+
+        Assert.Equal(WavFile.Ceiling / 2f, gain);
+        Assert.Equal(file.ToArray(), selected);
+        Assert.Equal(8028, Tone.Sample(selected, 1000, 0));
+        Assert.Equal(-8028, Tone.Sample(selected, 1000, 1));
+        Assert.Equal(Tone.Sample(full, 4000, 0), Tone.Sample(selected, 1000, 0));
+        Assert.Equal(Tone.Sample(full, 4000, 1), Tone.Sample(selected, 1000, 1));
+        Assert.Equal(1f, WavFile.GainFor(Tone.Constant(0.5f, 1000)));
+    }
+
+    [Fact]
     public void Nothing_goes_wrong_where_the_pieces_it_is_written_in_join()
     {
         var stereo = new float[100000 * 2];

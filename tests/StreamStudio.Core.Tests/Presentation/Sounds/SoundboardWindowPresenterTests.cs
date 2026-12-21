@@ -1,6 +1,7 @@
 using System.Globalization;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Presentation.Sounds;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.Presentation.Sounds;
@@ -42,10 +43,36 @@ public sealed class SoundboardWindowPresenterTests
         var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now);
         var open = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true);
 
-        Assert.Equal(new SoundboardRecordingView("Record", "Record a sound", null, false, false, false), idle.Recording);
-        Assert.Equal(new SoundboardRecordingView("Record", "The sound recorder is open. Bring it to the front.", null, true, false, false), open.Recording);
+        Assert.Equal(new SoundboardRecordingView("Record sound", "Record a sound", null, false, false, false), idle.Recording);
+        Assert.Equal(new SoundboardRecordingView("Record sound", "The sound recorder is open. Bring it to the front.", null, true, false, false), open.Recording);
         Assert.NotEqual(idle, open);
         Assert.Equal(open, SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true));
+    }
+
+    [Fact]
+    public void Video_recording_has_its_own_clock_status_and_control()
+    {
+        var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now);
+        var starting = SoundboardWindowPresenter.VideoRecordingView(new(Phase: StreamRecordingPhase.Starting));
+        var recording = SoundboardWindowPresenter.VideoRecordingView(new(Phase: StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(75)));
+        var paused = SoundboardWindowPresenter.VideoRecordingView(new(Phase: StreamRecordingPhase.Recording, Paused: true, Elapsed: TimeSpan.FromSeconds(75), Problem: "Check the engine"));
+        var saving = SoundboardWindowPresenter.VideoRecordingView(new(Phase: StreamRecordingPhase.Finishing));
+        var failed = SoundboardWindowPresenter.VideoRecordingView(new(Phase: StreamRecordingPhase.Failed, Problem: "No space"));
+        var saved = SoundboardWindowPresenter.VideoRecordingView(new(FilePath: "video.mp4", Elapsed: TimeSpan.FromSeconds(75)));
+
+        Assert.Equal(new SoundboardRecordingView("Record video", "Start video recording", null, false, false, false), idle.VideoRecording);
+        Assert.Equal(new SoundboardRecordingView("Starting…", "Starting video recording", "Starting your recording…", true, true, false), starting);
+        Assert.Equal(new SoundboardRecordingView("Stop 1:15", "Stop video recording", "Recording · 1:15", true, false, false), recording);
+        Assert.Equal(new SoundboardRecordingView("Stop 1:15", "Stop video recording", "Paused · 1:15 · Check the engine", true, false, true), paused);
+        Assert.Equal(new SoundboardRecordingView("Saving…", "Saving video recording", "Saving your video…", true, true, false), saving);
+        Assert.Equal(new SoundboardRecordingView("Try again", "Try starting video recording again", "No space", false, false, true), failed);
+        Assert.Equal(new SoundboardRecordingView("Record video", "Start video recording", "Video saved · 1:15", false, false, false), saved);
+
+        var soundOpen = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true);
+        var videoActive = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true, new(Phase: StreamRecordingPhase.Recording));
+        Assert.Equal(soundOpen.Recording, videoActive.Recording);
+        Assert.NotEqual(soundOpen, videoActive);
+        Assert.Equal(videoActive, SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true, new(Phase: StreamRecordingPhase.Recording)));
     }
 
     [Fact]

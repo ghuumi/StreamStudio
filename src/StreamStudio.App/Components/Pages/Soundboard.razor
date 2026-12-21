@@ -1,4 +1,5 @@
 @page "/soundboard"
+@using System.IO
 @using StreamStudio.Core.Presentation.Sounds
 @using StreamStudio.Core.Presentation.Tools
 @using StreamStudio.Core.Sounds
@@ -347,8 +348,20 @@
         var renamed = _sounds.Find(id);
         if (renamed is not null && renamed.Name != sound.Name)
         {
-            var problem = await CloudSync.RenameSoundAsync(renamed.MediaId, renamed.Name);
-            if (problem is not null) Toasts.ShowInfo(problem);
+            await SyncSoundName(renamed);
+        }
+    }
+
+    private async Task SyncSoundName(SoundItem sound)
+    {
+        try
+        {
+            var problem = await CloudSync.RenameSoundAsync(sound.MediaId, sound.Name);
+            if (problem is not null && !IsDisposed) Toasts.ShowInfo(problem);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!IsDisposed) Toasts.ShowInfo(CloudSyncService.RenameDeferred);
         }
     }
     private void StartSoundDrag(string id) { _draggedSoundId = id; _draggedGroupId = null; }

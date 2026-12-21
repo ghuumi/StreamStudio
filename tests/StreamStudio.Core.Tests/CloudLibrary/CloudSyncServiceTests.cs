@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.CloudLibrary;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Presentation.Tools;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Studio;
@@ -77,6 +79,180 @@ public sealed class CloudSyncServiceTests : IDisposable
         Assert.Null(await _rig.Service.RenameSoundAsync(id, "New name"));
 
         Assert.Equal("New name.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Single(_rig.Transport.Commits);
+    }
+
+    [Fact]
+    public async Task A_display_name_ending_in_a_media_extension_is_kept_in_the_cloud_name()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Scene.png" }));
+
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Equal("Scene.png.mp3", Assert.Single(_rig.Api.Assets).Name);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Scene.jpg"));
+        Assert.Null(await _rig.Service.RenameSoundAsync(id, "Scene.jpg"));
+        Assert.Equal("Scene.jpg.mp3", Assert.Single(_rig.Api.Assets).Name);
+    }
+
+    [Theory]
+    [InlineData(StudioBusy.Nothing)]
+    [InlineData(StudioBusy.Streaming)]
+    [InlineData(StudioBusy.Recording)]
+    public async Task Renaming_an_unsent_sound_does_not_start_a_sync_or_change_its_last_result(StudioBusy busy)
+    {
+        var sent = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        var unsent = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.mp3";
+        _rig.Write(_rig.Paths.MediaDir, sent, CloudSampleFiles.Mp3(1));
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sent", MediaId = sent, Name = "Sent" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Write(_rig.Paths.MediaDir, unsent, CloudSampleFiles.Mp3(2));
+        var status = _rig.Service.Status;
+        var requests = _rig.Api.Requests.Count;
+        _rig.Activity.Set(busy);
+
+        Assert.Null(await _rig.Service.RenameSoundAsync(unsent, "Not sent"));
+
+        Assert.Equal(status, _rig.Service.Status);
+        Assert.Equal(requests, _rig.Api.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(StudioBusy.Streaming)]
+    [InlineData(StudioBusy.Recording)]
+    public async Task A_live_rename_records_the_known_name_without_reading_other_sounds_on_a_cold_cache(StudioBusy busy)
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.wav";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav(1));
+        _rig.Write(_rig.Paths.MediaDir, other, CloudSampleFiles.Wav(2));
+        _rig.Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Original" });
+            state.Soundboards[0].Sounds.Add(new SoundItem { Id = "other", MediaId = other, Name = "Other" });
+        });
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Restart();
+        _rig.Media.Lookups.Clear();
+        _rig.Activity.Set(busy);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Latest"));
+
+        Assert.NotNull(await _rig.Service.RenameSoundAsync(id, "Latest"));
+
+        Assert.Equal("Latest", _rig.Journal.Find(path)!.RequestedName);
+        Assert.All(_rig.Media.Lookups, lookup => Assert.Equal(id, lookup));
+        Assert.Equal(2, _rig.Converter.Converted.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_io_failure_during_a_cloud_rename_defers_without_losing_the_local_name(bool access)
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Original" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Latest"));
+        _rig.Converter.Fail = access ? new UnauthorizedAccessException() : new IOException();
+
+        Assert.Equal(CloudSyncService.RenameDeferred, await _rig.Service.RenameSoundAsync(id, "Latest"));
+
+        Assert.Equal("Latest", _rig.Studio.Current.Soundboards[0].Sounds[0].Name);
+        Assert.Equal("Latest", _rig.Journal.Find(path)!.RequestedName);
+        Assert.Equal("Original.mp3", Assert.Single(_rig.Api.Assets).Name);
+        _rig.Converter.Fail = null;
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal("Latest.mp3", Assert.Single(_rig.Api.Assets).Name);
+    }
+
+    [Fact]
+    public async Task An_old_broker_rejecting_a_deduplicated_rename_is_bounded_and_can_be_retried_after_deployment()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Original" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Latest"));
+        _rig.Api.KeepDeduplicatedName = true;
+
+        Assert.Equal(CloudSyncService.RenameDeferred, await _rig.Service.RenameSoundAsync(id, "Latest"));
+        var attempted = _rig.Journal.Find(path)!;
+        Assert.Equal(("Original.mp3", "Latest.mp3", "Latest"), (attempted.Name, attempted.AttemptedName, attempted.RequestedName));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Restart();
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal(0, _rig.Service.Status.Sent);
+        Assert.Equal(2, _rig.Converter.Converted.Count);
+        Assert.Equal(2, _rig.Api.Requests.Count);
+        Assert.Single(_rig.Transport.Commits);
+
+        _rig.Api.KeepDeduplicatedName = false;
+        _rig.Service.Retry(path);
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal("Latest.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal(1, _rig.Service.Status.Sent);
+        Assert.Null(_rig.Journal.Find(path)!.AttemptedName);
+        Assert.Single(_rig.Transport.Commits);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_name_retries_after_the_bounded_delay_even_without_a_manual_retry()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav";
+        var path = _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Original" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Latest"));
+        _rig.Api.KeepDeduplicatedName = true;
+
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal(0, _rig.Service.Status.Sent);
+        await _rig.Service.SendAsync(CancellationToken.None);
+        Assert.Equal(2, _rig.Converter.Converted.Count);
+        _rig.Api.KeepDeduplicatedName = false;
+        _rig.Clock.Advance(TimeSpan.FromHours(1));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        Assert.Equal("Latest.mp3", Assert.Single(_rig.Api.Assets).Name);
+        Assert.Equal(1, _rig.Service.Status.Sent);
+        Assert.Null(_rig.Journal.Find(path)!.NameRetryAfter);
+    }
+
+    [Fact]
+    public async Task Studio_history_reconciles_undo_and_redo_without_duplicate_cloud_requests()
+    {
+        var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";
+        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Mp3());
+        using var history = new UndoHistory(_rig.Clock, NullLogger<UndoHistory>.Instance);
+        using var studio = new StudioService(_rig.Paths, _rig.Clock, NullLogger<StudioService>.Instance, history);
+        using var http = new HttpClient();
+        var service = new CloudSyncService(_rig.Paths, new CloudUploadEligibility(_rig.Paths),
+            new CloudUploader(_rig.Api, _rig.Transport, _rig.Clock), new CloudDownloader(_rig.Api, http), _rig.Api,
+            _rig.Media, _rig.Journal, _rig.Converter, _rig.Activity, NullLogger<CloudSyncService>.Instance, studio, _rig.Clock, history);
+        studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Original" }));
+        await service.SendAsync(CancellationToken.None);
+        studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Changed"), "Renamed sound");
+        Assert.Null(await service.RenameSoundAsync(id, "Changed"));
+
+        var undone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var redone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Changed += (_, _) =>
+        {
+            if (service.Status.Busy) return;
+            if (_rig.Api.Assets.Single().Name == "Original.mp3") undone.TrySetResult();
+            if (_rig.Api.Assets.Single().Name == "Changed.mp3") redone.TrySetResult();
+        };
+
+        Assert.True((await history.UndoAsync()).Done);
+        await undone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Original", studio.Current.Soundboards[0].Sounds[0].Name);
+        Assert.True((await history.RedoAsync()).Done);
+        await redone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Changed", studio.Current.Soundboards[0].Sounds[0].Name);
+        Assert.Equal(new[] { "Original.mp3", "Changed.mp3", "Original.mp3", "Changed.mp3" }, _rig.Api.Requests.Select(r => r.Name));
         Assert.Single(_rig.Transport.Commits);
     }
 

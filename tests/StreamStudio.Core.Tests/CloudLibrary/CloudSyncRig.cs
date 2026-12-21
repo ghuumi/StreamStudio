@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.CloudLibrary;
 using StreamStudio.Core.Shell;
@@ -25,6 +26,7 @@ internal sealed class CloudSyncRig : IDisposable
         Transport = new FakeBlockTransport(Api);
         Converter = new FakeConverter(Paths);
         Activity = new FakeActivity();
+        Media = new NoMediaLibrary(Paths);
         Open();
     }
 
@@ -39,6 +41,10 @@ internal sealed class CloudSyncRig : IDisposable
     public FakeConverter Converter { get; }
 
     public FakeActivity Activity { get; }
+
+    public FakeTimeProvider Clock { get; } = new();
+
+    public NoMediaLibrary Media { get; }
 
     public StreamStudio.Core.Tests.Storage.InMemoryStudio Studio { get; } = new();
 
@@ -78,12 +84,13 @@ internal sealed class CloudSyncRig : IDisposable
             new CloudUploader(Api, Transport, TimeProvider.System),
             new CloudDownloader(Api, _http),
             Api,
-            new NoMediaLibrary(Paths),
+            Media,
             Journal,
             Converter,
             Activity,
             NullLogger<CloudSyncService>.Instance,
-            Studio);
+            Studio,
+            Clock);
     }
 }
 
@@ -109,6 +116,8 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
 
     /// <summary>What starting an upload throws, standing for a refusal or a connection problem.</summary>
     public Exception? Refuse { get; set; }
+
+    public bool KeepDeduplicatedName { get; set; }
 
     /// <summary>What looking at the library throws.</summary>
     public Exception? ListFails { get; set; }
@@ -171,7 +180,7 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
         var same = _assets.FirstOrDefault(a => a.Sha256 == request.Sha256 && a.Bytes == request.Bytes && a.Role == request.Role && a.Kind == request.Kind);
         if (same is { State: CloudAssetState.Committed })
         {
-            if (!same.ReadOnly && same.Name != request.Name)
+            if (!same.ReadOnly && !KeepDeduplicatedName && same.Name != request.Name)
             {
                 var index = _assets.IndexOf(same);
                 same = _assets[index] = same with { Name = request.Name };
@@ -378,13 +387,19 @@ internal sealed class FakeActivity : IStudioActivity
 
 internal sealed class NoMediaLibrary(AppPaths paths) : IMediaLibrary
 {
+    public List<string?> Lookups { get; } = [];
+
     public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
 
     public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
 
-    public string? GetPath(string? mediaId) => mediaId is not null && File.Exists(Path.Combine(paths.MediaDir, mediaId)) ? Path.Combine(paths.MediaDir, mediaId) : null;
+    public string? GetPath(string? mediaId)
+    {
+        Lookups.Add(mediaId);
+        return mediaId is not null && File.Exists(Path.Combine(paths.MediaDir, mediaId)) ? Path.Combine(paths.MediaDir, mediaId) : null;
+    }
 
     public void Delete(string? mediaId)
     {

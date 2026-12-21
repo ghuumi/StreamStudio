@@ -7,7 +7,8 @@
     <div class="ss-row"><strong>Trim sound</strong><span class="ss-muted">The original stays untouched.</span></div>
     @if (_loading) { <p class="ss-muted" role="status">Opening sound…</p> }
     @if (_error is not null) { <div class="ss-problem" role="alert"><span>@_error</span>@if (_duration <= 0 && !_loading) { <FluentButton Appearance="Appearance.Outline" OnClick="Retry">Try again</FluentButton> }</div> }
-    <canvas @ref="_canvas" width="576" height="64" class="sound-wave" aria-label="Sound waveform" role="img"></canvas>
+    @if (_duration > 0 && !_waveform) { <p class="ss-muted" role="status">Waveform unavailable for this sound. It may be too long or use an unsupported format. You can still trim and preview it.</p> }
+    <canvas @ref="_canvas" width="576" height="64" class="sound-wave" aria-label="Sound waveform" role="img" hidden="@(_duration > 0 && !_waveform)"></canvas>
     <div class="trim-controls">
         <label for="sound-trim-start">Start <input id="sound-trim-start" type="range" min="0" max="@Number(_duration)" step="0.01" value="@Number(_start)" disabled="@(_duration <= 0)" @oninput="ChangeStart" /><span>@Time(_start)</span></label>
         <label for="sound-trim-end">End <input id="sound-trim-end" type="range" min="0" max="@Number(_duration)" step="0.01" value="@Number(_end)" disabled="@(_duration <= 0)" @oninput="ChangeEnd" /><span>@Time(_end)</span></label>
@@ -30,6 +31,7 @@
     private int _editorId;
     private string? _media;
     private double _duration;
+    private bool _waveform;
     private double _start;
     private double _end;
     private double _savedStart;
@@ -71,29 +73,34 @@
         {
             _savedStart = savedStart;
             _savedEnd = savedEnd;
-            _start = Math.Min(savedStart, _duration);
-            _end = savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            _start = Math.Clamp(savedStart, 0, _duration);
+            _end = savedEnd is { } end ? Math.Clamp(end, EndLowerBound, _duration) : _duration;
             if (_previewing) await Stop();
             await Draw();
         }
     }
 
     private double Minimum => Math.Min(.1, _duration);
+    private double EndLowerBound => Math.Min(_duration, _start + Minimum);
 
     private async Task Load()
     {
         try
         {
             if (string.IsNullOrWhiteSpace(_media)) { _error = "This sound has no file. Replace it to edit it."; return; }
-            _duration = await JS.InvokeAsync<double>("StreamStudioSound.loadEditor", MediaUrls.PreviewBaseUrl + Uri.EscapeDataString(_media), _canvas);
-            _start = Math.Min(_savedStart, _duration);
-            _end = _savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            var sound = await JS.InvokeAsync<EditorSound>("StreamStudioSound.loadEditor", MediaUrls.PreviewBaseUrl + Uri.EscapeDataString(_media), _canvas);
+            _duration = sound.Duration;
+            _waveform = sound.Waveform;
+            _start = Math.Clamp(_savedStart, 0, _duration);
+            _end = _savedEnd is { } end ? Math.Clamp(end, EndLowerBound, _duration) : _duration;
             await Draw();
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException)
         {
             Logger.LogWarning(ex, "Couldn't open a sound for trimming");
-            _error = "Couldn't open this sound for editing. Check that its file is still available, then try again.";
+            _error = ex.Message.Contains("too large to edit", StringComparison.OrdinalIgnoreCase)
+                ? "This sound is too large to edit (the limit is 20 MB)."
+                : "Couldn't open this sound for editing. Check that its file is still available, then try again.";
         }
         finally
         {
@@ -116,7 +123,7 @@
     {
         if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            _start = Math.Clamp(value, 0, _end - Minimum);
+            _start = Math.Clamp(value, 0, Math.Max(0, _end - Minimum));
             await Stop();
             await Draw();
         }
@@ -126,7 +133,7 @@
     {
         if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            _end = Math.Clamp(value, _start + Minimum, _duration);
+            _end = Math.Clamp(value, EndLowerBound, _duration);
             await Stop();
             await Draw();
         }
@@ -175,7 +182,14 @@
 
     private async Task Draw()
     {
-        if (_duration > 0) await JS.InvokeVoidAsync("StreamStudioSound.drawEditor", _canvas, _duration, _start, _end);
+        if (_duration > 0 && _waveform) await JS.InvokeVoidAsync("StreamStudioSound.drawEditor", _canvas, _duration, _start, _end);
+    }
+
+    private sealed class EditorSound
+    {
+        public EditorSound() { }
+        public double Duration { get; set; }
+        public bool Waveform { get; set; }
     }
 
     private async Task Stop()

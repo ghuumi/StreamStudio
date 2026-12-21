@@ -107,11 +107,15 @@
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => _goals.Update(goal.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
                             <label>Celebration sound
-                                <select class="ss-input" value="@goal.CelebrationSoundMediaId" @onchange="e => PickSound(goal.Id, e)">
+                                <select class="ss-input" value="@SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId)" @onchange="e => PickSound(goal.Id, e)">
                                     <option value="">No sound</option>
+                                    @if (SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                    {
+                                        <option value="@chosen">Your sound</option>
+                                    }
                                     @foreach (var sound in Sounds)
                                     {
-                                        <option value="@sound.MediaId">@sound.Name</option>
+                                        <option value="@sound.Id">@sound.Name</option>
                                     }
                                 </select>
                             </label>
@@ -172,9 +176,14 @@
 
     private void PickSound(string id, ChangeEventArgs e)
     {
-        var media = FormValues.EmptyToNull(e.Value);
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == media);
-        _goals.Update(id, g => { g.CelebrationSoundMediaId = media; g.CelebrationSoundId = sound?.Id; g.CelebrationSoundTrim = sound?.Trim; });
+        var value = FormValues.EmptyToNull(e.Value);
+        _goals.Update(id, g =>
+        {
+            var choice = SoundSelection.Pick(Sounds, value, g.CelebrationSoundId, g.CelebrationSoundMediaId, g.CelebrationSoundTrim);
+            g.CelebrationSoundMediaId = choice.MediaId;
+            g.CelebrationSoundId = choice.SoundId;
+            g.CelebrationSoundTrim = choice.Trim;
+        });
     }
 
     private async Task ImportGoalSound(string id, IReadOnlyList<string> paths, SoundTrim? trim = null)

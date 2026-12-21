@@ -628,7 +628,7 @@
 | [SoundboardGroupPicker.cs](../../src/StreamStudio.Core/Sounds/SoundboardGroupPicker.cs) | A recording's optional destination on one soundboard. A new group can be made without leaving the recorder. Declares SoundboardGroupPicker. |
 | [SoundboardSounds.cs](../../src/StreamStudio.Core/Sounds/SoundboardSounds.cs) | Defaults shared by the soundboard page and pop-out when a sound is added. Declares SoundboardSounds. |
 | [SoundboardWindow.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindow.cs) | The pop-out soundboard (0.10.0): her sound buttons in a small window that stays on top of a game. Clicking a sound plays it the same way the Soundboard page does, without taking the keyboard from the game. INotifyChanged.Changed is raised on any thread when it opens or closes. Declares ISoundboardWindow, ISoundboardWindowHost, SoundboardWindowController. |
-| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, sound keys, or sound recorder), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
+| [SoundboardWindowModel.cs](../../src/StreamStudio.Core/Sounds/SoundboardWindowModel.cs) | What the open pop-out soundboard shows and does. It works out what to show again only when something it shows changed (her sounds, sound keys, sound recorder or local video recording), and says so only when the result is different, so the window only redraws then. Declares SoundboardWindowModel. |
 
 ## src/StreamStudio.Core/Storage
 

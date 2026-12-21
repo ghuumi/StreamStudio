@@ -34,6 +34,10 @@ public sealed record CloudSyncEntry
     public string? RequestedName { get; init; }
     public string? RequestedSoundName { get; init; }
 
+    /// <summary>The last cloud name tried but not confirmed, and when an unchanged send may try it again.</summary>
+    public string? AttemptedName { get; init; }
+    public DateTimeOffset? NameRetryAfter { get; init; }
+
     /// <summary>Why it stays here, in plain words.</summary>
     public string? Reason { get; init; }
 }
@@ -80,13 +84,15 @@ public sealed class CloudSyncJournal
         lock (_gate) return _files.GetValueOrDefault(Key(path));
     }
 
-    /// <summary>True when the file is already dealt with: unchanged since it was sent, or since it was turned down.</summary>
-    public bool IsSettled(string path, long bytes, long modifiedTicks, string? name = null)
+    /// <summary>True when the file is already dealt with: unchanged since it was sent, or since it was turned down.
+    /// An unconfirmed name is settled only until its bounded retry time.</summary>
+    public bool IsSettled(string path, long bytes, long modifiedTicks, string? name = null, DateTimeOffset? now = null)
     {
         var entry = Find(path);
         return entry is { State: CloudSyncState.Sent or CloudSyncState.KeptHere }
             && entry.Bytes == bytes && entry.ModifiedTicks == modifiedTicks
-            && (entry.State != CloudSyncState.Sent || name is null || entry.Name == name);
+            && (entry.State != CloudSyncState.Sent || name is null || entry.Name == name
+                || entry.AttemptedName == name && entry.NameRetryAfter is { } after && after > (now ?? DateTimeOffset.UtcNow));
     }
 
     public bool Has(string assetId)
@@ -156,6 +162,8 @@ public sealed class CloudSyncJournal
                 SoundId = entry.SoundId ?? earlier?.SoundId,
                 RequestedName = earlier?.RequestedName,
                 RequestedSoundName = earlier?.RequestedSoundName,
+                AttemptedName = earlier is not null && earlier.AssetId == entry.AssetId ? earlier.AttemptedName : null,
+                NameRetryAfter = earlier is not null && earlier.AssetId == entry.AssetId ? earlier.NameRetryAfter : null,
             };
             Save();
         }
@@ -181,8 +189,14 @@ public sealed class CloudSyncJournal
             foreach (var (key, entry) in _files)
             {
                 if (entry.AssetId != assetId || entry.State != CloudSyncState.Sent
-                    || entry.Name == name && (soundId is null || entry.SoundId == soundId)) continue;
-                _files[key] = entry with { Name = name, SoundId = soundId ?? entry.SoundId };
+                    || entry.Name == name && (soundId is null || entry.SoundId == soundId) && entry.AttemptedName != name) continue;
+                _files[key] = entry with
+                {
+                    Name = name,
+                    SoundId = soundId ?? entry.SoundId,
+                    AttemptedName = entry.AttemptedName == name ? null : entry.AttemptedName,
+                    NameRetryAfter = entry.AttemptedName == name ? null : entry.NameRetryAfter,
+                };
                 changed = true;
             }
             if (changed) Save();
@@ -195,8 +209,44 @@ public sealed class CloudSyncJournal
         {
             var key = Key(path);
             if (_files.GetValueOrDefault(key) is not { State: CloudSyncState.Sent or CloudSyncState.Sending, AssetId: not null } entry) return;
-            _files[key] = entry with { RequestedName = name, RequestedSoundName = soundName };
+            if (entry.RequestedName == name && entry.RequestedSoundName == soundName) return;
+            _files[key] = entry with
+            {
+                RequestedName = name, RequestedSoundName = soundName,
+                AttemptedName = null, NameRetryAfter = null,
+            };
             Save();
+        }
+    }
+
+    /// <summary>Notes an unconfirmed name across every sent copy, without claiming the broker accepted it.</summary>
+    public void NoteNameAttempt(string assetId, string name, DateTimeOffset retryAfter)
+    {
+        lock (_gate)
+        {
+            var changed = false;
+            foreach (var (key, entry) in _files)
+            {
+                if (entry.AssetId != assetId || entry.State != CloudSyncState.Sent || entry.Name == name
+                    || entry.AttemptedName == name && entry.NameRetryAfter == retryAfter) continue;
+                _files[key] = entry with { AttemptedName = name, NameRetryAfter = retryAfter };
+                changed = true;
+            }
+            if (changed) Save();
+        }
+    }
+
+    /// <summary>Lets a manual retry try an unconfirmed name immediately, without forgetting the safely sent file.</summary>
+    public bool ResetNameAttempt(string path)
+    {
+        lock (_gate)
+        {
+            if (_files.GetValueOrDefault(Key(path)) is not { State: CloudSyncState.Sent, AssetId: { } assetId, AttemptedName: not null }) return false;
+            foreach (var (key, entry) in _files)
+                if (entry.AssetId == assetId && entry.AttemptedName is not null)
+                    _files[key] = entry with { AttemptedName = null, NameRetryAfter = null };
+            Save();
+            return true;
         }
     }
 

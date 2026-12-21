@@ -116,15 +116,15 @@
                         <label>Cooldown in seconds (0 for none) <input class="ss-input" type="number" min="0" @bind="_cooldown" /></label>
                         <label>Volume <input type="range" min="0" max="1" step="0.05" @bind="_volume" /> @Math.Round(_volume * 100)%</label>
                         <label>Sound
-                            <select class="ss-input" value="@_soundMediaId" @onchange="PickSound">
+                            <select class="ss-input" value="@(SoundSelection.Value(_soundId, _soundMediaId) ?? string.Empty)" @onchange="PickSound">
                                 <option value="">Choose a sound</option>
-                                @if (!string.IsNullOrEmpty(_soundMediaId) && !Sounds.Any(s => s.MediaId == _soundMediaId))
+                                @if (SoundSelection.Value(_soundId, _soundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
                                 {
-                                    <option value="@_soundMediaId">@(_soundName ?? "Your sound")</option>
+                                    <option value="@chosen">@(_soundName ?? "Your sound")</option>
                                 }
                                 @foreach (var sound in Sounds)
                                 {
-                                    <option value="@sound.MediaId">@sound.Name</option>
+                                    <option value="@sound.Id">@sound.Name</option>
                                 }
                             </select>
                         </label>
@@ -243,11 +243,11 @@
 
     private void PickSound(ChangeEventArgs e)
     {
-        _soundMediaId = FormValues.Text(e.Value);
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId);
-        _soundId = sound?.Id;
-        _soundTrim = sound?.Trim;
-        _soundName = sound?.Name;
+        var choice = SoundSelection.Pick(Sounds, FormValues.EmptyToNull(e.Value), _soundId, _soundMediaId, _soundTrim, _soundName);
+        _soundMediaId = choice.MediaId ?? "";
+        _soundId = choice.SoundId;
+        _soundTrim = choice.Trim;
+        _soundName = choice.Name;
     }
 
     private async Task ImportSound(IReadOnlyList<string> paths, SoundTrim? trim = null, string? name = null)
@@ -268,7 +268,7 @@
         _busy = true;
         try
         {
-            var soundName = Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId)?.Name ?? _soundName;
+            var soundName = SoundSelection.Find(Sounds, _soundId)?.Name ?? _soundName;
             var result = _editId is null
                 ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim)
                 : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim);

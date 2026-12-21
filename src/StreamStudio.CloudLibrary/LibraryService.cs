@@ -26,7 +26,7 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
                 && a.Role == request.Role && a.Kind == request.Kind);
             if (same is not null)
             {
-                if (!same.ReadOnly && same.Name != request!.Name.Trim())
+                if (same.Role == CloudAssetRole.Sound && !same.ReadOnly && same.Name != request!.Name.Trim())
                 {
                     var index = assets.IndexOf(same);
                     assets[index] = same with { Name = request.Name.Trim() };

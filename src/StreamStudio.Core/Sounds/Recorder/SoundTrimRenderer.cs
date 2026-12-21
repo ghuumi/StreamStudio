@@ -80,13 +80,15 @@ internal static class SoundTrimRenderer
         var end = trim.EndSeconds is { } finish ? (long)Math.Min(frames, Math.Ceiling(finish * rate)) : frames;
         if (end <= start) return false;
         var length = checked((int)((end - start) * alignment));
-        var sizeOf = checked((int)(dataChunk.At + 8 + length - 8));
+        var padding = length & 1;
+        var sizeOf = checked((int)(dataChunk.At + 8 + length + padding - 8));
         using (var writer = new FileStream(output, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             input.Position = 0;
-            input.CopyTo(writer, (int)dataChunk.At + 8);
+            CopyExactly(input, writer, dataChunk.At + 8);
             input.Position = dataChunk.At + 8 + start * alignment;
-            input.CopyTo(writer, length);
+            CopyExactly(input, writer, length);
+            if (padding != 0) writer.WriteByte(0);
             writer.Position = 4;
             Span<byte> number = stackalloc byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(number, sizeOf);
@@ -119,12 +121,12 @@ internal static class SoundTrimRenderer
         return process.ExitCode == 0 && File.Exists(output);
     }
 
-    private static void CopyTo(this Stream source, Stream target, int length)
+    private static void CopyExactly(Stream source, Stream target, long length)
     {
         var buffer = new byte[64 * 1024];
         while (length > 0)
         {
-            var read = source.Read(buffer, 0, Math.Min(length, buffer.Length));
+            var read = source.Read(buffer, 0, (int)Math.Min(length, buffer.Length));
             if (read == 0) throw new EndOfStreamException();
             target.Write(buffer, 0, read);
             length -= read;

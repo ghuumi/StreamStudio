@@ -119,15 +119,15 @@
 
                 <div class="form-grid">
                     <label>Sound
-                        <select class="ss-input" value="@(rule.SoundMediaId ?? string.Empty)" @onchange="e => PickSound(kind, e)">
+                        <select class="ss-input" value="@(SoundSelection.Value(rule.SoundId, rule.SoundMediaId) ?? string.Empty)" @onchange="e => PickSound(kind, e)">
                             <option value="">No sound</option>
-                            @if (rule.SoundMediaId is { } chosen && !Sounds.Any(s => s.MediaId == chosen))
+                            @if (SoundSelection.Value(rule.SoundId, rule.SoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
                             {
                                 <option value="@chosen">@(rule.SoundName ?? "Your sound")</option>
                             }
                             @foreach (var sound in Sounds)
                             {
-                                <option value="@sound.MediaId">@SoundLabel(sound)</option>
+                                <option value="@sound.Id">@SoundLabel(sound)</option>
                             }
                         </select>
                     </label>
@@ -250,22 +250,14 @@
 
     private void PickSound(AlertKind kind, ChangeEventArgs e)
     {
-        var id = e.Value?.ToString();
-        if (string.IsNullOrWhiteSpace(id))
-        {
-            UpdateRule(kind, r => { r.SoundMediaId = null; r.SoundId = null; r.SoundTrim = null; r.SoundName = null; });
-            return;
-        }
-
-        if (!MediaIds.IsValid(id)) return;
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == id);
+        var value = e.Value?.ToString();
         UpdateRule(kind, r =>
         {
-            if (r.SoundMediaId == id && sound is null) return;
-            r.SoundMediaId = id;
-            r.SoundId = sound?.Id;
-            r.SoundTrim = sound?.Trim;
-            r.SoundName = sound?.Name ?? r.SoundName;
+            var choice = SoundSelection.Pick(Sounds, value, r.SoundId, r.SoundMediaId, r.SoundTrim, r.SoundName);
+            r.SoundMediaId = choice.MediaId;
+            r.SoundId = choice.SoundId;
+            r.SoundTrim = choice.Trim;
+            r.SoundName = choice.Name;
         });
     }
 

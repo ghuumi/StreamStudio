@@ -403,7 +403,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
             (recording, start, end) = (_recording, _startFrame, _endFrame);
         }
 
-        return WavFile.Render(recording, start, end);
+        return WavFile.Render(recording, start, end, WavFile.GainFor(recording));
     }
 
     /// <summary>
@@ -714,12 +714,14 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
         try
         {
             Directory.CreateDirectory(folder);
+            // The soundboard imports the full capture, so even discarded peaks must set the same gain for both files and the preview.
+            var gain = WavFile.GainFor(recording);
             using var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            WavFile.Write(file, recording, start, end);
+            WavFile.Write(file, recording, start, end, gain);
             if (original is not null)
             {
                 using var untouched = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                WavFile.Write(untouched, recording, 0, recording.Length / 2);
+                WavFile.Write(untouched, recording, 0, recording.Length / 2, gain);
             }
         }
         catch
