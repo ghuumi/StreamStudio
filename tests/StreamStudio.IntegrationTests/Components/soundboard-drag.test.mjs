@@ -125,6 +125,34 @@ test('letting go away from a target animates the sound back to its origin', asyn
   detach(id);
 });
 
+for (const kind of ['sound', 'group']) {
+  test(`Escape prevents a ${kind} drop while the return animation is running`, async () => {
+    const fixture = fixtureWith(kind);
+    let finishAnimation;
+    fixture.document.animationFinished = new Promise(resolve => { finishAnimation = resolve; });
+    const calls = [];
+    const id = attach(fixture.root, {
+      invokeMethodAsync(...args) {
+        calls.push(args);
+        return Promise.resolve(true);
+      },
+    });
+
+    pointerDown(fixture.source, fixture.root);
+    fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+    fixture.document.hit = fixture.target;
+    fixture.document.fire('keydown', { key: 'Escape', preventDefault() { }, stopImmediatePropagation() { } });
+    fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+
+    assert.deepEqual(calls, []);
+    assert.equal(fixture.animations.length, 1);
+    finishAnimation();
+    await nextTurn();
+    assert.equal(fixture.app.children.some(element => element.classList.contains('soundboard-drag-preview')), false);
+    detach(id);
+  });
+}
+
 function fixtureWith(kind) {
   const view = new FakeView();
   const app = new FakeElement(['app-shell']);
@@ -251,7 +279,7 @@ class FakeElement {
     clone.rect = { ...this.rect };
     clone.animate = (frames) => {
       this.ownerDocument.animations.push(frames);
-      return { finished: Promise.resolve() };
+      return { finished: this.ownerDocument.animationFinished ?? Promise.resolve() };
     };
     return clone;
   }

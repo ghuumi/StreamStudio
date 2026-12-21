@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Presentation.Changes;
 using StreamStudio.Core.Presentation.Tools;
 using StreamStudio.Core.Studio;
@@ -90,6 +92,63 @@ public sealed class SoundboardDragDropTests
         Assert.Null(page.Group("moving").ParentId);
         Assert.Equal(["target", "other", "moving"], page.Board.Groups.Select(g => g.Id));
         Assert.Equal(HistoryWords.MovedGroup, Assert.Single(page.Studio.Descriptions));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_pointer_drop_redraws_after_opening_the_destination(bool group)
+    {
+        var studio = new InMemoryStudio(new StudioState
+        {
+            Soundboards = [new SoundboardModel
+            {
+                Id = "board",
+                Groups = [new SoundGroup { Id = "target" }, new SoundGroup { Id = "moving" }],
+                Sounds = [new SoundItem { Id = "sound" }],
+            }],
+        });
+        var component = new RenderedSoundboard(studio);
+        typeof(SoundboardPage).GetProperty("Studio", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(component, studio);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        await using var renderer = new TestRenderer(services);
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowAsync(component);
+            Assert.False(component.DestinationWasOpen);
+            var moved = group
+                ? component.DropGroupFromJs("board", "moving", "target", null)
+                : component.DropSoundFromJs("board", "sound", "target", null);
+            Assert.True(moved);
+            Assert.True(component.DestinationWasOpen);
+        });
+    }
+
+    private sealed class RenderedSoundboard(InMemoryStudio studio) : SoundboardPage
+    {
+        public bool DestinationWasOpen { get; private set; }
+
+        protected override void OnInitialized() => Watch(studio);
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var openGroups = (HashSet<string>)typeof(SoundboardPage)
+                .GetField("_openGroups", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this)!;
+            DestinationWasOpen = openGroups.Contains("target");
+            builder.AddContent(0, DestinationWasOpen);
+        }
+    }
+
+    private sealed class TestRenderer(IServiceProvider services) : Renderer(services, NullLoggerFactory.Instance)
+    {
+        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
+
+        public Task ShowAsync(IComponent component) => RenderRootComponentAsync(AssignRootComponentId(component));
+
+        protected override Task UpdateDisplayAsync(in RenderBatch renderBatch) => Task.CompletedTask;
+
+        protected override void HandleException(Exception exception) => throw exception;
     }
 
     private sealed class Page

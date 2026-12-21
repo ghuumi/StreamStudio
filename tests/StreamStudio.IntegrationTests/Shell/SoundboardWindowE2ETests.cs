@@ -172,7 +172,32 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         }, TestContext.Current.CancellationToken);
     }
 
-    private async Task DragVisuallyAsync(string sourceSelector, string targetSelector, CancellationToken ct)
+    [Fact(Timeout = 600000)]
+    public async Task PointerDropsOpenAClosedDestinationGroup()
+    {
+        await RunAppAsync(SkipReason, () =>
+        {
+            WriteSettings(s => s.VideoEngine = VideoEngineKind.OwnObs);
+            var state = StudioState.CreateDefault();
+            var board = state.Soundboards[0];
+            board.Groups = [new SoundGroup { Id = "target", Name = "Target" }, new SoundGroup { Id = "source", Name = "Source" }];
+            board.Sounds = [new SoundItem { Id = "sound", Name = "Sound" }];
+            JsonFile.Save(Paths.StudioFile, state);
+        }, async ct =>
+        {
+            await NavigateAsync("/soundboard");
+            await WaitForAsync("() => !!document.querySelector('.sound-group[data-item-id=\"target\"] summary')", TimeSpan.FromSeconds(30), "the target group", ct);
+            await DragVisuallyAsync(".sound-tile-wrap[data-item-id='sound']", ".sound-group[data-item-id='target'] > details > summary", ct);
+            await WaitForAsync("() => document.querySelector('.sound-group[data-item-id=\"target\"] > details').open && !!document.querySelector('.sound-group[data-item-id=\"target\"] .sound-tile-wrap[data-item-id=\"sound\"]')", TimeSpan.FromSeconds(10), "the sound in the open destination", ct);
+
+            await Page.Locator(".sound-group[data-item-id='target'] > details > summary").ClickAsync();
+            await WaitForAsync("() => !document.querySelector('.sound-group[data-item-id=\"target\"] > details').open", TimeSpan.FromSeconds(10), "the destination to close", ct);
+            await DragVisuallyAsync(".sound-group[data-item-id='source'] > details > summary", ".sound-group[data-item-id='target'] button[aria-label='Edit group Target']", ct, "group");
+            await WaitForAsync("() => document.querySelector('.sound-group[data-item-id=\"target\"] > details').open && !!document.querySelector('.sound-group[data-item-id=\"target\"] .group-content .sound-group[data-item-id=\"source\"]')", TimeSpan.FromSeconds(10), "the group in the open destination", ct);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    private async Task DragVisuallyAsync(string sourceSelector, string targetSelector, CancellationToken ct, string kind = "sound")
     {
         var source = Page.Locator(sourceSelector);
         var target = Page.Locator(targetSelector);
@@ -184,7 +209,7 @@ public sealed class SoundboardWindowE2ETests : StudioAppTestBase
         {
             await Page.Mouse.MoveAsync(from.X + from.Width / 2 + 12, from.Y + from.Height / 2, new MouseMoveOptions { Steps = 2 });
             await WaitForAsync(
-                "() => !!document.querySelector('.soundboard-drag-preview.soundboard-sound-preview')",
+                $"() => !!document.querySelector('.soundboard-drag-preview.soundboard-{kind}-preview')",
                 TimeSpan.FromSeconds(5),
                 "the floating sound card",
                 ct);

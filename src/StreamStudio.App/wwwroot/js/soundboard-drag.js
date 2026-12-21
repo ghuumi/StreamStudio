@@ -192,7 +192,7 @@ function onPointerUp(state, event) {
     return;
   }
 
-  if (event.pointerId !== state.drag.pointerId) return;
+  if (event.pointerId !== state.drag.pointerId || state.drag.ending) return;
   state.drag.x = event.clientX;
   state.drag.y = event.clientY;
   state.drag.ending = true;

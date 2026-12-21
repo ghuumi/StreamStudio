@@ -442,12 +442,20 @@
     }
 
     [JSInvokable]
-    public bool DropSoundFromJs(string boardId, string soundId, string? groupId, string? beforeSoundId) =>
-        MoveSound(boardId, soundId, groupId, beforeSoundId);
+    public bool DropSoundFromJs(string boardId, string soundId, string? groupId, string? beforeSoundId)
+    {
+        var moved = MoveSound(boardId, soundId, groupId, beforeSoundId);
+        if (moved) Redraw();
+        return moved;
+    }
 
     [JSInvokable]
-    public bool DropGroupFromJs(string boardId, string groupId, string? parentId, string? beforeGroupId) =>
-        MoveGroup(boardId, groupId, parentId, beforeGroupId);
+    public bool DropGroupFromJs(string boardId, string groupId, string? parentId, string? beforeGroupId)
+    {
+        var moved = MoveGroup(boardId, groupId, parentId, beforeGroupId);
+        if (moved) Redraw();
+        return moved;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
