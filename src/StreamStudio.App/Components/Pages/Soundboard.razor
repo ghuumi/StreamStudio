@@ -258,6 +258,7 @@
     private void TogglePopOut() => PopOut.Toggle();
     private void ToggleTest() { if (SoundKeyService.State.Testing) SoundKeyService.StopTest(); else SoundKeyService.StartTest(); }
     private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), HistoryWords.AddedSoundboard); }
+
     private void SelectBoard(string id) { _selectedBoardId = id; EndDrag(); }
     private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); SelectBoard(b.Id); }, HistoryWords.AddedSoundboard);
     private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, HistoryWords.RenamedSoundboard, $"board-name:{id}");
