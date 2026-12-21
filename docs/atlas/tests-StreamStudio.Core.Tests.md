@@ -45,7 +45,7 @@
 | [CloudAccountTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudAccountTests.cs) | Declares CloudAccountTests. Methods to explore: Good, A\_complete\_account\_has\_no\_problem, An\_unsafe\_address\_is\_refused. |
 | [CloudFileConverterTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudFileConverterTests.cs) | Declares CloudFileConverterTests. Methods to explore: Dispose, WriteSource, ConvertAsync. |
 | [CloudFileFormatsTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudFileFormatsTests.cs) | Declares CloudFileFormatsTests. Methods to explore: Each\_kind\_keeps\_only\_its\_own\_formats, An\_extension\_stands\_for\_the\_format\_it\_names, A\_format\_is\_stored\_under\_its\_own\_extension. |
-| [CloudLibraryClientTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudLibraryClientTests.cs) | Declares CloudLibraryClientTests. Methods to explore: A\_rejected\_token\_is\_refreshed\_and\_the\_request\_is\_retried\_once, A\_token\_is\_refreshed\_only\_once\_after\_repeated\_rejections, Handler. |
+| [CloudLibraryClientTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudLibraryClientTests.cs) | Declares CloudLibraryClientTests. Methods to explore: A\_rejected\_token\_is\_refreshed\_and\_the\_request\_is\_retried\_once, A\_token\_is\_refreshed\_only\_once\_after\_repeated\_rejections, Settings\_copies\_are\_asked\_for\_by\_name\_and\_an\_old\_library\_is\_told\_apart. |
 | [CloudLibraryConnectionLookupTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudLibraryConnectionLookupTests.cs) | Declares CloudLibraryConnectionLookupTests. Methods to explore: An\_address\_is\_filled\_in\_from\_the\_library\_without\_sending\_a\_sign\_in, A\_library\_that\_cannot\_answer\_is\_explained\_in\_plain\_words, An\_oversized\_answer\_is\_not\_read. |
 | [CloudSampleFiles.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSampleFiles.cs) | The first bytes of each kind of file the cloud library meets, which is all the library's checks read. The salt makes two samples of one kind differ, so the library's "already stored" check doesn't merge them. Declares CloudSampleFiles. |
 | [CloudSyncClearResyncTests.cs](../../tests/StreamStudio.Core.Tests/CloudLibrary/CloudSyncClearResyncTests.cs) | Clearing the library's videos and sending them again never deletes anything on this PC, and the notes this PC keeps always match what the library really holds afterwards. Declares CloudSyncClearResyncTests. |
@@ -311,6 +311,7 @@
 | [CloudFilesPresenterTests.cs](../../tests/StreamStudio.Core.Tests/Presentation/CloudLibrary/CloudFilesPresenterTests.cs) | The Cloud files list: which folder a file is in, how it is tagged and dated, how the list is searched and sorted, and what "Clear videos" would remove. Declares CloudFilesPresenterTests. |
 | [CloudFilesSample.cs](../../tests/StreamStudio.Core.Tests/Presentation/CloudLibrary/CloudFilesSample.cs) | Library files for the Cloud files tests. Each role gets the kind and type the library keeps it as, unless a test says otherwise. Declares CloudFilesSample. |
 | [CloudFilesWordsTests.cs](../../tests/StreamStudio.Core.Tests/Presentation/CloudLibrary/CloudFilesWordsTests.cs) | The Cloud files page's words: plain, finished and true to what the page does. Declares CloudFilesWordsTests. |
+| [SettingsTransferWordsTests.cs](../../tests/StreamStudio.Core.Tests/Presentation/CloudLibrary/SettingsTransferWordsTests.cs) | Declares SettingsTransferWordsTests. Methods to explore: Everything\_the\_card\_says\_is\_plain. |
 
 ## tests/StreamStudio.Core.Tests/Presentation/Engine
 
@@ -488,6 +489,13 @@
 | [SettingsServiceRegressionTests.cs](../../tests/StreamStudio.Core.Tests/Settings/SettingsServiceRegressionTests.cs) | Declares SettingsServiceRegressionTests. Methods to explore: Dispose, MissingFileLoadsDefaultsWithoutWarning, BrandNewInstallUsesBuiltInEngine. |
 | [SettingsServiceTests.cs](../../tests/StreamStudio.Core.Tests/Settings/SettingsServiceTests.cs) | Declares SettingsServiceTests. Methods to explore: Dispose, NormalizesDestinationsAndPorts, Recording\_cleanup\_defaults\_off\_and\_damaged\_limits\_return\_to\_safe\_values. |
 | [SoundboardWindowSettingsTests.cs](../../tests/StreamStudio.Core.Tests/Settings/SoundboardWindowSettingsTests.cs) | 0.10.0's pop-out soundboard settings: closed with no board or spot picked to begin with, everything about it kept across a restart (but never a key test), and the limits that keep a damaged file from losing the window or pointing it at a board that can't exist. Declares SoundboardWindowSettingsTests. |
+
+## tests/StreamStudio.Core.Tests/SettingsTransfer
+
+| File | How to read it |
+|---|---|
+| [SettingsCipherTests.cs](../../tests/StreamStudio.Core.Tests/SettingsTransfer/SettingsCipherTests.cs) | Declares SettingsCipherTests. Methods to explore: What\_is\_locked\_opens\_with\_the\_same\_password, A\_wrong\_password\_doesnt\_open\_it, A\_copy\_cut\_short\_at\_a\_piece\_boundary\_or\_changed\_doesnt\_open. |
+| [SettingsTransferTests.cs](../../tests/StreamStudio.Core.Tests/SettingsTransfer/SettingsTransferTests.cs) | Settings saved on one PC and brought to another, through the real uploader, downloader, lock and swap. Declares SettingsTransferTests. |
 
 ## tests/StreamStudio.Core.Tests/Shallot
 

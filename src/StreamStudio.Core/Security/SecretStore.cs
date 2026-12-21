@@ -46,6 +46,15 @@ internal sealed class SecretStore : ISecretStore, IDisposable
         }
     }
 
+    /// <summary>Every value as it is now, for a locked settings copy. Never logged or shown.</summary>
+    internal IReadOnlyDictionary<string, string> Snapshot()
+    {
+        lock (_gate)
+        {
+            return new Dictionary<string, string>(_values, StringComparer.Ordinal);
+        }
+    }
+
     public void Set(string name, string? value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -113,8 +122,7 @@ internal sealed class SecretStore : ISecretStore, IDisposable
 
         try
         {
-            var plainBytes = ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser);
-            var values = JsonSerializer.Deserialize<Dictionary<string, string>>(plainBytes, StudioJson.File) ?? [];
+            var values = Unprotect(protectedBytes);
             _values = new Dictionary<string, string>(values, StringComparer.Ordinal);
             foreach (var secretValue in _values.Values)
             {
@@ -157,10 +165,17 @@ internal sealed class SecretStore : ISecretStore, IDisposable
     private void SaveLocked()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_paths.SecretsFile)!);
-        var plain = JsonSerializer.SerializeToUtf8Bytes(_values, StudioJson.File);
-        var protectedBytes = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-        AtomicFile.WriteDurably(_paths.SecretsFile, protectedBytes);
+        AtomicFile.WriteDurably(_paths.SecretsFile, Protect(_values));
     }
+
+    /// <summary>The bytes secrets.dat holds for these values, locked for the current Windows account.</summary>
+    internal static byte[] Protect(IReadOnlyDictionary<string, string> values) =>
+        ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(values, StudioJson.File), Entropy, DataProtectionScope.CurrentUser);
+
+    /// <summary>The values in secrets.dat's bytes. Throws when another Windows account or PC locked them.</summary>
+    internal static Dictionary<string, string> Unprotect(byte[] protectedBytes) =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(
+            ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser), StudioJson.File) ?? [];
 
     private static byte[] ReadAllBytesWithRetry(string path) =>
         IoRetry.Run(() => File.ReadAllBytes(path), attempts: 5, TimeSpan.FromMilliseconds(200), static ex => ex is IOException or UnauthorizedAccessException);

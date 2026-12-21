@@ -100,5 +100,11 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
         else if (Application.Current is App app) _ = app.ShutdownGracefullyAsync();
         else Application.Current.Shutdown();
     }
+
+    public void RequestRestart()
+    {
+        if (Application.Current is App app) app.RestartRequested = true;
+        RequestQuit();
+    }
 }
 

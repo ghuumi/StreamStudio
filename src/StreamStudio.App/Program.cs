@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Velopack;
 using Velopack.Locators;
 using StreamStudio.App.Shell;
+using StreamStudio.Core.SettingsTransfer;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
@@ -49,6 +51,9 @@ public static partial class Program
 
         signals.ResetForNewOwner();
 
+        // Settings brought from another PC replace this PC's now, before anything reads them.
+        PendingSettingsRestore.ApplyIfWaiting(paths);
+
         // Only the copy that's opening checks the tools, and before it starts any. Opening Stream Studio again while
         // it's open (in the tray, live, or still closing) never gets here, so it can't touch tools that are in use.
         var toolsCheck = ToolDataMigration.CheckAtStartup(paths, mutex);
@@ -73,6 +78,19 @@ public static partial class Program
         // The window and everything Stream Studio started have closed, so the quit's time limit is off: the note below
         // waits for her.
         app.QuitFinished();
+
+        // Asked for after bringing settings from another PC: the new copy opens with them. It waits for this one's lock.
+        if (app.RestartRequested && Environment.ProcessPath is { } exe)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose();
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                // She can open Stream Studio herself; the settings are swapped in whenever it next opens.
+            }
+        }
 
         // Said once Stream Studio has gone, so opening it again isn't held up by the message. A test copy only logs it:
         // a message box plays a Windows sound, and that could be heard on a stream that's live on the same PC.

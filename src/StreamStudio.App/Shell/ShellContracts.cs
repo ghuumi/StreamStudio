@@ -30,6 +30,9 @@ public interface IShellService
     void OpenExternal(string url);
     void OpenFolder(string path);
     void RequestQuit();
+
+    /// <summary>Quits like <see cref="RequestQuit"/>, then opens Stream Studio again.</summary>
+    void RequestRestart();
 }
 
 public interface IShellNavigationRegistry

@@ -90,6 +90,14 @@ public interface ICloudLibraryApi
     Task DeleteAsync(string assetId, CancellationToken cancellationToken);
 }
 
+/// <summary>Finds the locked settings copies in the library, which the ordinary listing leaves out. The real one is
+/// <see cref="CloudLibraryClient"/>.</summary>
+public interface ICloudSettingsLibrary
+{
+    /// <exception cref="CloudLibraryException">Of kind <see cref="CloudProblemKind.NotReady"/> when the library is too old to keep them.</exception>
+    Task<IReadOnlyList<CloudAsset>> ListSettingsAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>Writes blocks to one signed address. The real one talks to Azure; tests use a fake.</summary>
 public interface IBlockTransport
 {

@@ -12,7 +12,8 @@ public enum CloudAssetKind
     File
 }
 
-/// <summary>What the file is for. File is reserved for view-only entries from other apps.</summary>
+/// <summary>What the file is for. File is reserved for view-only entries from other apps. Settings is a password-locked copy of
+/// Stream Studio's settings, only shown to clients that ask for it with <see cref="CloudLibraryCapabilities.Settings"/>.</summary>
 public enum CloudAssetRole
 {
     Recording,
@@ -21,7 +22,8 @@ public enum CloudAssetRole
     Artwork,
     Export,
     File,
-    Reel
+    Reel,
+    Settings
 }
 
 public enum CloudAssetState
@@ -153,7 +155,17 @@ public static class CloudLibraryCapabilities
     public const string HeaderName = "X-StreamStudio-Library-Capabilities";
     public const string Reels = "reels";
 
-    public static bool SupportsReels(IEnumerable<string> values) =>
+    /// <summary>Settings copies are listed and stored. Older clients reject the unknown role, so they never see them.</summary>
+    public const string Settings = "settings";
+
+    /// <summary>What an up-to-date library says it can do, in <see cref="HeaderName"/> on every answer.</summary>
+    public const string Offered = Reels + ", " + Settings;
+
+    public static bool SupportsReels(IEnumerable<string> values) => Supports(values, Reels);
+
+    public static bool SupportsSettings(IEnumerable<string> values) => Supports(values, Settings);
+
+    public static bool Supports(IEnumerable<string> values, string capability) =>
         values.SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            .Contains(Reels, StringComparer.OrdinalIgnoreCase);
+            .Contains(capability, StringComparer.OrdinalIgnoreCase);
 }

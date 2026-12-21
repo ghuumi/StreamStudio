@@ -68,6 +68,9 @@ public sealed partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
     }
 
+    /// <summary>Set when Stream Studio should open again once it has closed (after settings were brought from another PC).</summary>
+    internal bool RestartRequested { get; set; }
+
     /// <summary>Set when the OBS that Stream Studio opened had to stay open. It's said once Stream Studio has closed.</summary>
     internal string? ObsLeftOpenMessage => _cleanup.ObsLeftOpenMessage;
 
@@ -208,6 +211,7 @@ public sealed partial class App : Application
             _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
             _quitting = false;
             _quit = null;
+            RestartRequested = false;
             return;
         }
 
