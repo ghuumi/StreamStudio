@@ -13,7 +13,7 @@
     <!-- Draws the cloud library setup code as a picture a phone can scan. -->
     <PackageVersion Include="QRCoder" Version="1.9.0" />
     <PackageVersion Include="System.Speech" Version="10.0.9" />
-    <PackageVersion Include="Velopack" Version="1.2.158" />
+    <PackageVersion Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup Label="Core">
     <!-- Includes the SignalR security fix in 10.0.13. -->
