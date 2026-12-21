@@ -1,7 +1,8 @@
 namespace StreamStudio.CloudLibrary;
 
 /// <summary>The few file types StreamStudio uploads, so those copies open on any device: video is MP4, sound is MP3, and
-/// pictures are PNG, JPEG or GIF. The app converts other files before sending, and the service refuses anything else.</summary>
+/// pictures are PNG, JPEG or GIF. The app converts other files before sending, and the service refuses anything else. The one
+/// exception is <see cref="SettingsBackup"/>: Stream Studio's own password-locked settings, which only Stream Studio opens.</summary>
 public static class CloudFileFormats
 {
     public const string Mp4 = "video/mp4";
@@ -9,6 +10,8 @@ public static class CloudFileFormats
     public const string Png = "image/png";
     public const string Jpeg = "image/jpeg";
     public const string Gif = "image/gif";
+    public const string SettingsBackup = "application/vnd.streamstudio.settings";
+    public const string SettingsBackupExtension = ".ssbackup";
 
     // Extensions of files the app may meet on this PC. A name ending in one of these has it replaced, not added to.
     private static readonly HashSet<string> MediaExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -21,6 +24,7 @@ public static class CloudFileFormats
         CloudAssetKind.Video => mimeType == Mp4,
         CloudAssetKind.Audio => mimeType == Mp3,
         CloudAssetKind.Image => mimeType is Png or Jpeg or Gif,
+        CloudAssetKind.File => mimeType == SettingsBackup,
         _ => false
     };
 
@@ -32,6 +36,7 @@ public static class CloudFileFormats
         "png" => Png,
         "jpg" or "jpeg" => Jpeg,
         "gif" => Gif,
+        "ssbackup" => SettingsBackup,
         _ => null
     };
 
@@ -43,6 +48,7 @@ public static class CloudFileFormats
         Png => ".png",
         Jpeg => ".jpg",
         Gif => ".gif",
+        SettingsBackup => SettingsBackupExtension,
         _ => null
     };
 

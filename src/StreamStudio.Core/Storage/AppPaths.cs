@@ -2,7 +2,7 @@ namespace StreamStudio.Core.Storage;
 
 /// <summary>
 /// Where Stream Studio keeps its files.
-/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, shallot.json, layouts.json, face-looks.json, secrets.dat, media\, recordings\, obs-backups\, obs-pictures\, engine\ (kept on uninstall).
+/// Roaming (%APPDATA%\StreamStudio): settings.json, studio.json, shallot.json, layouts.json, face-looks.json, secrets.dat, media\, recordings\, obs-backups\, obs-pictures\, engine\, settings-backups\, settings-restore\ (kept on uninstall).
 /// Local (%LOCALAPPDATA%\StreamStudioData): tools\, logs\, runtime\, webview\, engine\ (machine-specific, removed on uninstall).
 /// Set STREAMSTUDIO_DATA_ROOT to redirect both (tests, portable use): roaming = root\roaming, local = root\local.
 /// </summary>
@@ -47,6 +47,19 @@ public sealed class AppPaths
 
     /// <summary>Where cloud downloads wait until they've been checked and imported.</summary>
     public string CloudDownloadsDir => Path.Combine(LocalRoot, "runtime", "cloud");
+
+    /// <summary>Settings brought from another PC, waiting to replace this PC's when Stream Studio next opens. Beside the files they
+    /// replace, so swapping them in is a quick move.</summary>
+    public string SettingsRestoreDir => Path.Combine(RoamingRoot, "settings-restore");
+
+    /// <summary>The settings this PC had before others were brought here, newest first by name. Kept so nothing is lost.</summary>
+    public string SettingsSafetyCopiesDir => Path.Combine(RoamingRoot, "settings-backups");
+
+    /// <summary>A locked settings copy while it's made or opened. Emptied when the work finishes.</summary>
+    public string SettingsTransferDir => Path.Combine(LocalRoot, "runtime", "settings-transfer");
+
+    /// <summary>How the last bringing-over of settings went, said once on the Cloud library page.</summary>
+    public string SettingsRestoreResultFile => Path.Combine(LocalRoot, "runtime", "settings-restore-result.json");
 
     /// <summary>Where a file waits while it's turned into a format the cloud library keeps, until it has been sent. Emptied at the start of every send.</summary>
     public string CloudConvertDir => Path.Combine(LocalRoot, "runtime", "cloud-convert");

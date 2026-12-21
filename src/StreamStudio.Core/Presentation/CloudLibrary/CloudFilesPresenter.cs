@@ -77,7 +77,7 @@ public static class CloudFilesPresenter
         CloudFolder.Reels => asset.Role == CloudAssetRole.Reel,
         CloudFolder.Sounds => asset.Role == CloudAssetRole.Sound,
         CloudFolder.Artwork => asset.Role == CloudAssetRole.Artwork,
-        CloudFolder.Other => asset.Role == CloudAssetRole.File,
+        CloudFolder.Other => asset.Role is CloudAssetRole.File or CloudAssetRole.Settings,
         _ => false,
     };
 

@@ -1,0 +1,253 @@
+@inherits SubscribingComponent
+@using StreamStudio.CloudLibrary
+@using StreamStudio.Core.CloudLibrary
+@using StreamStudio.Core.Presentation.CloudLibrary
+@using StreamStudio.Core.SettingsTransfer
+@inject SettingsTransferService Transfer
+@inject IShellService Shell
+@inject ILogger<CloudSettingsCard> Logger
+
+@{
+    var status = Transfer.Status;
+    var waitingFor = Transfer.WaitingFor;
+    var busy = status.Busy || _looking;
+    var restoreWaiting = Transfer.RestoreWaiting;
+}
+
+<section class="ss-card cloud-settings-card" aria-labelledby="cloud-settings-title">
+    <div class="cloud-settings-heading">
+        <div>
+            <h2 class="ss-card-title" id="cloud-settings-title">@SettingsTransferWords.Title</h2>
+            <p class="ss-muted cloud-settings-copy">@SettingsTransferWords.Intro</p>
+        </div>
+        <StatusChip Kind="ChipKind.Warning" Text="@SettingsTransferWords.Experimental" />
+    </div>
+
+    @if (_problem is not null)
+    {
+        <div class="ss-problem" role="alert"><span aria-hidden="true">⚠</span><span>@_problem</span></div>
+    }
+    @if (_notice is not null)
+    {
+        <div class="ss-note" role="status"><span aria-hidden="true">✓</span><span>@_notice</span></div>
+    }
+
+    @if (restoreWaiting)
+    {
+        <div class="ss-note" role="status"><span aria-hidden="true">↻</span><span>@(_readyText ?? SettingsTransferWords.Waiting)</span></div>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || waitingFor is not null)" OnClick="Restart">@SettingsTransferWords.Restart</FluentButton>
+            <FluentButton Appearance="Appearance.Stealth" Disabled="@busy" OnClick="KeepMine">@SettingsTransferWords.KeepMine</FluentButton>
+        </div>
+    }
+
+    @if (status.Busy)
+    {
+        <p role="status">@SettingsTransferWords.Working(status)</p>
+        @if (status.Total > 0)
+        {
+            <FluentProgress Min="0" Max="100" Value="@((int)Math.Min(100, status.Done * 100 / status.Total))" aria-label="Progress" />
+        }
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Outline" OnClick="Stop">@SettingsTransferWords.Stop</FluentButton>
+        </div>
+    }
+    @if (waitingFor is not null)
+    {
+        <p class="ss-field-hint" role="status">@waitingFor</p>
+    }
+
+    <div class="cloud-settings-part">
+        <h3>@SettingsTransferWords.SaveHeading</h3>
+        <div class="cloud-settings-fields">
+            <div>
+                <label class="ss-field-label" for="cloud-settings-password">@SettingsTransferWords.PasswordLabel</label>
+                <input id="cloud-settings-password" class="ss-input" type="password" autocomplete="new-password" @bind="_password" @bind:event="oninput" />
+            </div>
+            <div>
+                <label class="ss-field-label" for="cloud-settings-confirm">@SettingsTransferWords.ConfirmLabel</label>
+                <input id="cloud-settings-confirm" class="ss-input" type="password" autocomplete="new-password" @bind="_confirm" @bind:event="oninput" />
+            </div>
+        </div>
+        <p class="ss-field-hint">@SettingsTransferWords.PasswordHint</p>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || waitingFor is not null)" OnClick="SaveAsync">@SettingsTransferWords.Save</FluentButton>
+        </div>
+    </div>
+
+    <div class="cloud-settings-part">
+        <h3>@SettingsTransferWords.BringHeading</h3>
+        <div class="ss-row">
+            <FluentButton Appearance="Appearance.Outline" Disabled="@busy" OnClick="LookAsync">@(_looking ? SettingsTransferWords.Looking : SettingsTransferWords.Look)</FluentButton>
+        </div>
+        @if (_copies is { Count: 0 })
+        {
+            <p class="ss-muted">@SettingsTransferWords.NoneSaved</p>
+        }
+        else if (_copies is not null)
+        {
+            <fieldset class="cloud-settings-copies">
+                <legend class="ss-field-label">@SettingsTransferWords.CopiesLabel</legend>
+                @foreach (var copy in _copies)
+                {
+                    <div class="ss-row cloud-settings-copy-row">
+                        <label>
+                            <input type="radio" name="cloud-settings-copy" checked="@(_chosen?.AssetId == copy.AssetId)" @onchange="() => Choose(copy)" />
+                            @SettingsTransferWords.Describe(copy)
+                        </label>
+                        <FluentButton Appearance="Appearance.Stealth" Disabled="@busy" OnClick="() => RemoveAsync(copy)">@SettingsTransferWords.Remove</FluentButton>
+                    </div>
+                }
+            </fieldset>
+            @if (_chosen is not null)
+            {
+                <div>
+                    <label class="ss-field-label" for="cloud-settings-open-password">@SettingsTransferWords.OpenPasswordLabel</label>
+                    <input id="cloud-settings-open-password" class="ss-input" type="password" autocomplete="off" @bind="_openPassword" @bind:event="oninput" />
+                </div>
+                @if (_confirming)
+                {
+                    <div class="ss-problem" role="alert">
+                        <span aria-hidden="true">⚠</span>
+                        <span><strong>@SettingsTransferWords.ConfirmBringTitle</strong> @SettingsTransferWords.ConfirmBringBody</span>
+                    </div>
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || waitingFor is not null)" OnClick="BringAsync">@SettingsTransferWords.Bring</FluentButton>
+                        <FluentButton Appearance="Appearance.Stealth" Disabled="@busy" OnClick="() => _confirming = false">@SettingsTransferWords.KeepMine</FluentButton>
+                    </div>
+                }
+                else
+                {
+                    <div class="ss-row">
+                        <FluentButton Appearance="Appearance.Accent" Disabled="@(busy || waitingFor is not null || _openPassword.Length == 0)" OnClick="() => _confirming = true">@SettingsTransferWords.Bring</FluentButton>
+                    </div>
+                }
+            }
+        }
+    </div>
+
+    <p class="ss-field-hint">@SettingsTransferWords.WhatStaysHere</p>
+</section>
+
+@code {
+    private string _password = "";
+    private string _confirm = "";
+    private string _openPassword = "";
+    private string? _problem;
+    private string? _notice;
+    private string? _readyText;
+    private bool _looking;
+    private bool _confirming;
+    private IReadOnlyList<CloudAsset>? _copies;
+    private CloudAsset? _chosen;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        Watch(Transfer);
+        if (Transfer.TakeLastRestore() is { } result)
+        {
+            if (result.Succeeded) _notice = SettingsTransferWords.Brought(result);
+            else _problem = SettingsTransferWords.Brought(result);
+        }
+    }
+
+    private void Choose(CloudAsset copy)
+    {
+        _chosen = copy;
+        _confirming = false;
+    }
+
+    private Task SaveAsync() => RunAsync(async token =>
+    {
+        if (SettingsTransferWords.PasswordProblem(_password, _confirm) is { } problem)
+        {
+            _problem = problem;
+            return;
+        }
+
+        await Transfer.SaveAsync(_password, token);
+        (_password, _confirm) = ("", "");
+        _notice = SettingsTransferWords.Saved;
+        _copies = null;
+    });
+
+    private async Task LookAsync()
+    {
+        _looking = true;
+        await RunAsync(async token =>
+        {
+            _copies = await Transfer.ListAsync(token);
+            _chosen = _copies.FirstOrDefault();
+            _confirming = false;
+        });
+        _looking = false;
+    }
+
+    private Task BringAsync() => RunAsync(async token =>
+    {
+        if (_chosen is not { } copy) return;
+        var manifest = await Transfer.BringHereAsync(copy, _openPassword, token);
+        _openPassword = "";
+        _confirming = false;
+        _readyText = SettingsTransferWords.Ready(manifest);
+    });
+
+    private Task RemoveAsync(CloudAsset copy) => RunAsync(async token =>
+    {
+        await Transfer.RemoveAsync(copy, token);
+        _copies = _copies?.Where(c => c.AssetId != copy.AssetId).ToArray();
+        if (_chosen?.AssetId == copy.AssetId) _chosen = _copies?.FirstOrDefault();
+    });
+
+    private void Restart() => Shell.RequestRestart();
+
+    private void KeepMine()
+    {
+        Transfer.CancelWaitingRestore();
+        _readyText = null;
+        _notice = SettingsTransferWords.Kept;
+    }
+
+    private void Stop() => _cts?.Cancel();
+
+    private async Task RunAsync(Func<CancellationToken, Task> run)
+    {
+        if (_cts is not null) return;
+        _problem = null;
+        _notice = null;
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        StateHasChanged();
+        try
+        {
+            await run(cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (CloudLibraryException ex)
+        {
+            _problem = ex.Message;
+        }
+        catch (SettingsPasswordException ex)
+        {
+            _problem = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Saving or bringing over settings failed.");
+            _problem = SettingsTransferWords.DidNotWork;
+        }
+        finally
+        {
+            _cts = null;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _cts?.Cancel();
+        base.Dispose(disposing);
+    }
+}

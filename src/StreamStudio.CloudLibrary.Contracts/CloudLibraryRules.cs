@@ -46,10 +46,12 @@ public static partial class CloudLibraryRules
         CloudAssetRole.Recording or CloudAssetRole.Clip or CloudAssetRole.Export or CloudAssetRole.Reel => kind == CloudAssetKind.Video,
         CloudAssetRole.Sound => kind == CloudAssetKind.Audio,
         CloudAssetRole.Artwork => kind is CloudAssetKind.Image or CloudAssetKind.Video,
+        CloudAssetRole.Settings => kind == CloudAssetKind.File,
         _ => false
     };
 
-    /// <summary>Only <see cref="CloudFileFormats"/>: MP4 video, MP3 sound, and PNG, JPEG or GIF pictures. Nothing executable or scriptable.</summary>
+    /// <summary>Only <see cref="CloudFileFormats"/>: MP4 video, MP3 sound, PNG, JPEG or GIF pictures, and Stream Studio's own locked
+    /// settings copies. Nothing executable or scriptable.</summary>
     public static bool MimeAllowed(CloudAssetKind kind, string? mimeType) => CloudFileFormats.IsAllowed(kind, mimeType);
 
     /// <summary>The first layout, which named every object "v1" with no extension. Files sent before the library kept to

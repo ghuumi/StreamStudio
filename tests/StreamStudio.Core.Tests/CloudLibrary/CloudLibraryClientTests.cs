@@ -41,6 +41,51 @@ public sealed class CloudLibraryClientTests
         Assert.Equal(1, tokens.ForceRefreshCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Settings_copies_are_asked_for_by_name_and_an_old_library_is_told_apart(bool libraryKnowsSettings)
+    {
+        var handler = new SettingsHandler(libraryKnowsSettings);
+        using var http = new HttpClient(handler) { BaseAddress = new("https://library.example.test/") };
+        var client = new CloudLibraryClient(http, new Tokens());
+
+        if (libraryKnowsSettings)
+        {
+            var copy = Assert.Single(await client.ListSettingsAsync(CancellationToken.None));
+            Assert.Equal("s1", copy.AssetId);
+        }
+        else
+        {
+            var problem = await Assert.ThrowsAsync<CloudLibraryException>(() => client.ListSettingsAsync(CancellationToken.None));
+            Assert.Equal(StreamStudio.CloudLibrary.CloudProblemKind.NotReady, problem.Kind);
+            Assert.Equal(CloudLibraryClient.NeedsUpdate, problem.Message);
+        }
+
+        Assert.Equal("reels,settings", handler.Asked);
+    }
+
+    private sealed class SettingsHandler(bool knowsSettings) : HttpMessageHandler
+    {
+        public string? Asked { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked = string.Join(",", request.Headers.GetValues(StreamStudio.CloudLibrary.CloudLibraryCapabilities.HeaderName));
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"assets":[
+                      {"assetId":"s1","assetVersion":2,"kind":"file","role":"settings","name":"a.ssbackup","mimeType":"application/vnd.streamstudio.settings","bytes":1,"sha256":"aa","state":"committed","createdAt":"2026-12-20T00:00:00Z"},
+                      {"assetId":"r1","assetVersion":2,"kind":"video","role":"recording","name":"b.mp4","mimeType":"video/mp4","bytes":1,"sha256":"bb","state":"committed","createdAt":"2026-12-20T00:00:00Z"}
+                    ],"usedBytes":2,"limitBytes":10}
+                    """, Encoding.UTF8, "application/json"),
+            };
+            if (knowsSettings) response.Headers.Add(StreamStudio.CloudLibrary.CloudLibraryCapabilities.HeaderName, "reels, settings");
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class Tokens : ICloudTokenProvider
     {
         public bool ForceRefresh { get; private set; }

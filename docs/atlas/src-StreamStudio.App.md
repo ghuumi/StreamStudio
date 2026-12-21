@@ -87,6 +87,8 @@
 | [CloudFilesList.razor.css](../../src/StreamStudio.App/Components/Pages/CloudFilesList.razor.css) | Scoped styles for CloudFilesList.razor. |
 | [CloudLibraryPage.razor](../../src/StreamStudio.App/Components/Pages/CloudLibraryPage.razor) | Page at /cloud-library. Uses ICloudAccountStore, CloudLibraryConnectionLookup, MsalCloudSignIn, CloudSyncService, CloudSyncJournal, IStudioActivity, IClipboardService, IShellService, ILogger&lt;CloudLibraryPage&gt;. |
 | [CloudLibraryPage.razor.css](../../src/StreamStudio.App/Components/Pages/CloudLibraryPage.razor.css) | Scoped styles for CloudLibraryPage.razor. |
+| [CloudSettingsCard.razor](../../src/StreamStudio.App/Components/Pages/CloudSettingsCard.razor) | Blazor component or shared Razor directives. Uses SettingsTransferService, IShellService, ILogger&lt;CloudSettingsCard&gt;. |
+| [CloudSettingsCard.razor.css](../../src/StreamStudio.App/Components/Pages/CloudSettingsCard.razor.css) | Scoped styles for CloudSettingsCard.razor. |
 | [EngineSetup.razor](../../src/StreamStudio.App/Components/Pages/EngineSetup.razor) | Page at /engine-setup. Uses IObsImport, IUndoHistory, IToolsManager, ISettingsService, IRelayEngine, IObsController, IObsProcess, AppPaths, NavigationManager, IToastService, ILogger&lt;EngineSetup&gt;. |
 | [EngineSetup.razor.css](../../src/StreamStudio.App/Components/Pages/EngineSetup.razor.css) | Scoped styles for EngineSetup.razor. |
 | [GoLive.razor](../../src/StreamStudio.App/Components/Pages/GoLive.razor) | Page at /. Uses NavigationManager, IDialogService, IClipboardService. |

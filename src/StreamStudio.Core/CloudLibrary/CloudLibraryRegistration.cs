@@ -3,7 +3,11 @@ using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Security;
+using StreamStudio.Core.SettingsTransfer;
+using StreamStudio.Core.Shallot;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
 
 namespace StreamStudio.Core.CloudLibrary;
@@ -18,7 +22,7 @@ public static class CloudLibraryRegistration
         services.AddSingleton<MsalCloudSignIn>();
         services.AddSingletonAs<MsalCloudSignIn, ICloudTokenProvider, ICloudSignIn>();
         services.AddSingleton<ConfiguredCloudLibraryApi>();
-        services.AddSingletonAs<ConfiguredCloudLibraryApi, ICloudLibraryApi, ICloudLibraryLister>();
+        services.AddSingletonAs<ConfiguredCloudLibraryApi, ICloudLibraryApi, ICloudLibraryLister, ICloudSettingsLibrary>();
         services.AddSingleton<IBlockTransport, AzureBlockTransport>();
         services.AddSingleton(sp => new CloudDownloader(sp.GetRequiredService<ICloudLibraryApi>(), CloudDownloader.CreateHttpClient()));
         services.AddSingleton<CloudUploader>();
@@ -32,6 +36,16 @@ public static class CloudLibraryRegistration
         services.AddSingleton<CloudSyncJournal>();
         services.AddSingleton<CloudSyncService>();
         services.AddSingletonAs<CloudSyncService, ICloudLibrarySync>();
+        services.AddSingleton(sp => new SettingsTransferService(
+            sp.GetRequiredService<AppPaths>(),
+            sp.GetRequiredService<ICloudSettingsLibrary>(),
+            sp.GetRequiredService<ICloudLibraryApi>(),
+            sp.GetRequiredService<CloudUploader>(),
+            sp.GetRequiredService<CloudDownloader>(),
+            sp.GetRequiredService<IStudioActivity>(),
+            () => Task.WhenAll(sp.GetRequiredService<StudioService>().FlushAsync(), sp.GetRequiredService<ShallotService>().FlushAsync()),
+            () => sp.GetRequiredService<SecretStore>().Snapshot(),
+            sp.GetRequiredService<ILogger<SettingsTransferService>>()));
         return services;
     }
 }

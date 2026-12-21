@@ -400,7 +400,7 @@ public sealed class CloudSyncService : ICloudLibrarySync
     private async Task<string?> BringBackCoreAsync(CancellationToken cancellationToken)
     {
         var listing = await api.ListAsync(cancellationToken);
-        foreach (var asset in listing.Assets.Where(a => !a.ReadOnly && a.Role != CloudAssetRole.Reel
+        foreach (var asset in listing.Assets.Where(a => !a.ReadOnly && a.Role is not (CloudAssetRole.Reel or CloudAssetRole.Settings)
             && a.State == CloudAssetState.Committed && !journal.Has(a.AssetId)))
         {
             cancellationToken.ThrowIfCancellationRequested();

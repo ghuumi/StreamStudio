@@ -272,6 +272,40 @@ public sealed class LibraryServiceTests
     public void Reels_require_an_explicit_capability(string value, bool expected) =>
         Assert.Equal(expected, CloudLibraryCapabilities.SupportsReels([value]));
 
+    [Theory]
+    [InlineData("reels", false)]
+    [InlineData("reels,settings", true)]
+    [InlineData(" SETTINGS ", true)]
+    [InlineData("settingsx", false)]
+    public void Settings_copies_require_their_own_capability(string value, bool expected) =>
+        Assert.Equal(expected, CloudLibraryCapabilities.SupportsSettings([value]));
+
+    [Fact]
+    public async Task Settings_copies_are_stored_as_files_and_hidden_from_apps_that_cant_read_them()
+    {
+        var service = Service();
+        var request = Request() with
+        {
+            Kind = CloudAssetKind.File, Role = CloudAssetRole.Settings, MimeType = CloudFileFormats.SettingsBackup,
+            Name = "Settings from STUDIO 2026-12-20 21.05.ssbackup",
+        };
+        var settings = await service.StartAsync(request, CancellationToken.None);
+        var recording = await service.StartAsync(Request(), CancellationToken.None);
+        var listing = await service.ListAsync(CancellationToken.None);
+
+        Assert.EndsWith($"assets/{settings.Asset.AssetId}/v2.ssbackup", settings.Grant!.Url);
+        await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(request with { Kind = CloudAssetKind.Video, Sha256 = new string('b', 64) }, CancellationToken.None));
+        await Assert.ThrowsAsync<LibraryException>(() => service.StartAsync(request with { Role = CloudAssetRole.Recording, Sha256 = new string('b', 64) }, CancellationToken.None));
+
+        var older = Assert.IsType<CloudLibraryListing>(LibraryFunctions.ResponseForClient(listing, supportsReels: true));
+        Assert.Equal(recording.Asset, Assert.Single(older.Assets));
+        Assert.Equal(listing.UsedBytes, older.UsedBytes);
+        Assert.DoesNotContain("settings", JsonSerializer.Serialize(older, CloudLibraryJson.Options));
+
+        var newer = Assert.IsType<CloudLibraryListing>(LibraryFunctions.ResponseForClient(listing, supportsReels: true, supportsSettings: true));
+        Assert.Equal(listing.Assets, newer.Assets);
+    }
+
     [Fact]
     public async Task Complete_before_the_bytes_arrive_is_not_ready_and_a_wrong_length_is_thrown_away()
     {

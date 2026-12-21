@@ -60,11 +60,13 @@ internal sealed class LibraryFunctions(OwnerAuthenticator authenticator, Library
             await authenticator.CheckAsync(values?.SingleOrDefault());
             var result = await action();
             var response = request.CreateResponse(success);
+            Advertise(response);
             if (result is not null)
             {
                 request.Headers.TryGetValues(CloudLibraryCapabilities.HeaderName, out var capabilities);
+                var asked = capabilities?.ToArray() ?? [];
                 await WriteJsonAsync(response, ResponseForClient(result,
-                    CloudLibraryCapabilities.SupportsReels(capabilities ?? [])));
+                    CloudLibraryCapabilities.SupportsReels(asked), CloudLibraryCapabilities.SupportsSettings(asked)));
             }
             return response;
         }
@@ -83,17 +85,25 @@ internal sealed class LibraryFunctions(OwnerAuthenticator authenticator, Library
         }
     }
 
-    // Older clients reject unknown enum values. Only the response is projected; stored roles stay intact.
-    internal static object ResponseForClient(object value, bool supportsReels) => supportsReels ? value : value switch
+    // Older clients reject unknown enum values. Only the response is projected; stored roles stay intact. Settings copies are left
+    // out of a listing for a client that didn't ask for them, so its sync and file views never meet them.
+    internal static object ResponseForClient(object value, bool supportsReels, bool supportsSettings = false) => value switch
     {
-        CloudAsset asset => LegacyAsset(asset),
-        CloudLibraryListing listing => listing with { Assets = listing.Assets.Select(LegacyAsset).ToArray() },
-        StartUploadResponse started => started with { Asset = LegacyAsset(started.Asset) },
+        CloudAsset asset => supportsReels ? asset : LegacyAsset(asset),
+        CloudLibraryListing listing => listing with
+        {
+            Assets = listing.Assets.Where(a => supportsSettings || a.Role != CloudAssetRole.Settings)
+                .Select(a => supportsReels ? a : LegacyAsset(a)).ToArray()
+        },
+        StartUploadResponse started => supportsReels ? started : started with { Asset = LegacyAsset(started.Asset) },
         _ => value
     };
 
     private static CloudAsset LegacyAsset(CloudAsset asset) =>
         asset.Role == CloudAssetRole.Reel ? asset with { Role = CloudAssetRole.Export, ReadOnly = true } : asset;
+
+    private static void Advertise(HttpResponseData response) =>
+        response.Headers.Add(CloudLibraryCapabilities.HeaderName, CloudLibraryCapabilities.Offered);
 
     private static async Task<HttpResponseData> ProblemAsync(HttpRequestData request, CloudProblemKind kind, string message)
     {
@@ -107,6 +117,7 @@ internal sealed class LibraryFunctions(OwnerAuthenticator authenticator, Library
             CloudProblemKind.Unavailable => HttpStatusCode.ServiceUnavailable,
             _ => HttpStatusCode.BadRequest
         });
+        Advertise(response);
         await WriteJsonAsync(response, new CloudProblem { Kind = kind, Message = message });
         return response;
     }

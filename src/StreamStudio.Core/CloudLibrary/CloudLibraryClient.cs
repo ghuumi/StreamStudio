@@ -9,8 +9,13 @@ namespace StreamStudio.Core.CloudLibrary;
 
 /// <summary>Talks to the cloud library service. Only HTTPS, never follows a redirect (so the sign-in token can't be sent
 /// anywhere else), and checks that every signed address points at Azure storage before it is used.</summary>
-public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
+public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister, ICloudSettingsLibrary
 {
+    /// <summary>Said when the library is older than settings copies. It names the update to run, with no technical words.</summary>
+    public const string NeedsUpdate = "Your library needs its latest update before it can keep your settings. Run the library setup again with -Update.";
+
+    private const string WithSettings = CloudLibraryCapabilities.Reels + "," + CloudLibraryCapabilities.Settings;
+
     private readonly HttpClient _http;
     private readonly ICloudTokenProvider _tokens;
 
@@ -63,11 +68,23 @@ public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
     public async Task DeleteAsync(string assetId, CancellationToken cancellationToken) =>
         await SendAsync<object>(HttpMethod.Delete, $"library/assets/{Segment(assetId)}", null, cancellationToken);
 
+    public async Task<IReadOnlyList<CloudAsset>> ListSettingsAsync(CancellationToken cancellationToken)
+    {
+        var supported = false;
+        var listing = await SendAsync<CloudLibraryListing>(HttpMethod.Get, "library/assets", null, cancellationToken,
+            capabilities: WithSettings,
+            answered: response => supported = response.Headers.TryGetValues(CloudLibraryCapabilities.HeaderName, out var values)
+                && CloudLibraryCapabilities.SupportsSettings(values));
+        if (!supported) throw new CloudLibraryException(CloudProblemKind.NotReady, NeedsUpdate);
+        return listing.Assets.Where(a => a.Role == CloudAssetRole.Settings && !a.ReadOnly).ToArray();
+    }
+
     private static string Segment(string assetId) =>
         CloudLibraryRules.IsAssetId(assetId) ? assetId : throw new CloudLibraryException(CloudProblemKind.Invalid, "That file name isn't valid.");
 
     // A quiet call never opens a sign-in window: with no token ready it says so instead.
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool quiet = false)
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool quiet = false,
+        string capabilities = CloudLibraryCapabilities.Reels, Action<HttpResponseMessage>? answered = null)
     {
         var token = quiet
             ? await _tokens.GetTokenQuietlyAsync(cancellationToken)
@@ -78,7 +95,7 @@ public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
         {
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            request.Headers.Add(CloudLibraryCapabilities.HeaderName, CloudLibraryCapabilities.Reels);
+            request.Headers.Add(CloudLibraryCapabilities.HeaderName, capabilities);
             if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: CloudLibraryJson.Options);
 
             HttpResponseMessage response;
@@ -104,6 +121,7 @@ public sealed class CloudLibraryClient : ICloudLibraryApi, ICloudLibraryLister
             using (response)
             {
                 if (!response.IsSuccessStatusCode) throw await ProblemAsync(response, cancellationToken);
+                answered?.Invoke(response);
                 if (response.StatusCode == HttpStatusCode.NoContent) return default!;
                 try
                 {

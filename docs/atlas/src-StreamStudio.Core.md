@@ -50,7 +50,7 @@
 | [CloudFileConverter.cs](../../src/StreamStudio.Core/CloudLibrary/CloudFileConverter.cs) | Declares CloudConversion, ICloudFileConverter, CloudConversions, CloudFileConverter. Methods to explore: For, MimeAfter, IsAnimatedWebp. |
 | [CloudLibraryClient.cs](../../src/StreamStudio.Core/CloudLibrary/CloudLibraryClient.cs) | Talks to the cloud library service. Only HTTPS, never follows a redirect (so the sign-in token can't be sent anywhere else), and checks that every signed address points at Azure storage before it is used. Declares CloudLibraryClient, CloudGrantUrl. |
 | [CloudLibraryConnectionLookup.cs](../../src/StreamStudio.Core/CloudLibrary/CloudLibraryConnectionLookup.cs) | Fills in a library's sign-in details from its address alone, by asking the library itself. Sends no sign-in, follows no redirect, and reads only a small answer. Declares CloudLibraryConnectionLookup. |
-| [CloudLibraryPorts.cs](../../src/StreamStudio.Core/CloudLibrary/CloudLibraryPorts.cs) | A refusal or failure from the cloud library, in plain words. It never carries a token or a signed address. Declares CloudLibraryException, ICloudTokenProvider, ICloudLibraryLister, ICloudSignIn, ICloudLibrarySync, ICloudLibraryApi, IBlockTransport. |
+| [CloudLibraryPorts.cs](../../src/StreamStudio.Core/CloudLibrary/CloudLibraryPorts.cs) | A refusal or failure from the cloud library, in plain words. It never carries a token or a signed address. Declares CloudLibraryException, ICloudTokenProvider, ICloudLibraryLister, ICloudSignIn, ICloudLibrarySync, ICloudLibraryApi, ICloudSettingsLibrary, IBlockTransport. |
 | [CloudLibraryRegistration.cs](../../src/StreamStudio.Core/CloudLibrary/CloudLibraryRegistration.cs) | Declares CloudLibraryRegistration. Methods to explore: AddStreamStudioCloudLibrary. |
 | [CloudSyncJournal.cs](../../src/StreamStudio.Core/CloudLibrary/CloudSyncJournal.cs) | Remembers what has been sent, so a send can carry on after a restart and nothing is sent twice. It only ever describes files; nothing here changes or removes a local file. Declares CloudSyncState, CloudSyncEntry, CloudSyncFile, CloudSyncJournal. |
 | [CloudSyncService.cs](../../src/StreamStudio.Core/CloudLibrary/CloudSyncService.cs) | Sends the creator's own files to the library, and brings library files back. Declares CloudSyncStatus, CloudSendScope, CloudSyncService. |
@@ -359,6 +359,7 @@
 | [CloudFilesModel.cs](../../src/StreamStudio.Core/Presentation/CloudLibrary/CloudFilesModel.cs) | What the Cloud files page shows and does. While the page is open the model looks at the library by itself, and always quietly: it never opens a sign-in. Declares CloudFilesPhase, CloudFilesState, CloudFilesModel. |
 | [CloudFilesPresenter.cs](../../src/StreamStudio.Core/Presentation/CloudLibrary/CloudFilesPresenter.cs) | Turns what the library holds into what the Cloud files page draws: rows, folders, search and sort, and the clean-up plan. Declares CloudFolder, CloudSort, CloudFileRow, CloudClearPlan, CloudFilesPresenter. |
 | [CloudFilesWords.cs](../../src/StreamStudio.Core/Presentation/CloudLibrary/CloudFilesWords.cs) | Every line the Cloud files page says, in plain words. Nothing here names a protocol, a sign-in detail or an address. Declares CloudFilesWords. |
+| [SettingsTransferWords.cs](../../src/StreamStudio.Core/Presentation/CloudLibrary/SettingsTransferWords.cs) | Every line the "Your settings on another PC" card says, in plain words. Declares SettingsTransferWords. |
 
 ## src/StreamStudio.Core/Presentation
 
@@ -557,7 +558,7 @@
 | [ISecretStore.cs](../../src/StreamStudio.Core/Security/ISecretStore.cs) | secrets.dat: named secret values (sign-in token caches, stream keys, publish key, OBS password, overlay token, OBS backup), encrypted at rest with DPAPI (CurrentUser). Every value is registered with ISecretRegistry on load and on set, so it is masked everywhere. Thread-safe. Declares ISecretStore, ISecretMasker. |
 | [MaskingRegistration.cs](../../src/StreamStudio.Core/Security/MaskingRegistration.cs) | Declares MaskingRegistration. Methods to explore: AddStreamStudioMasking. |
 | [SecretMasker.cs](../../src/StreamStudio.Core/Security/SecretMasker.cs) | Declares SecretMasker. Methods to explore: Register, Mask, MaskProfile. |
-| [SecretStore.cs](../../src/StreamStudio.Core/Security/SecretStore.cs) | Declares SecretStore. Methods to explore: Get, Has, Set. |
+| [SecretStore.cs](../../src/StreamStudio.Core/Security/SecretStore.cs) | Declares SecretStore. Methods to explore: Get, Has, Snapshot. |
 
 ## src/StreamStudio.Core/Settings
 
@@ -568,6 +569,15 @@
 | [SettingsService.cs](../../src/StreamStudio.Core/Settings/SettingsService.cs) | settings.json: each change is written straight away, before listeners hear about it. Declares SettingsService. |
 | [StreamRecordingSettings.cs](../../src/StreamStudio.Core/Settings/StreamRecordingSettings.cs) | Declares StreamRecordingSettings. Methods to explore: IsValidClipWindow, TryNormalizeVoiceClipPhrase, VoiceClipPhraseOrDefault. |
 | [TwitchAccountSettings.cs](../../src/StreamStudio.Core/Settings/TwitchAccountSettings.cs) | Her Twitch connection for the viewer count, stream title and alerts (0.11.0): the Client ID she connects with (Stream Studio's own Twitch app, or the app she registered herself), and who she connected as. A Client ID isn't a password. Declares TwitchAccountSettings. |
+
+## src/StreamStudio.Core/SettingsTransfer
+
+| File | How to read it |
+|---|---|
+| [PendingSettingsRestore.cs](../../src/StreamStudio.Core/SettingsTransfer/PendingSettingsRestore.cs) | Swaps settings brought from another PC in for this PC's, when Stream Studio opens and before anything reads them. This PC's files are moved to a dated folder in settings-backups first, so nothing is lost; if any step fails, everything is put back as it was. Declares SettingsRestoreResult, PendingSettingsRestore. |
+| [SettingsCipher.cs](../../src/StreamStudio.Core/SettingsTransfer/SettingsCipher.cs) | Locks a settings copy with a password, so the cloud library only ever holds bytes nobody can read without it. The key comes from the password with PBKDF2-SHA256 and a random salt. Declares SettingsPasswordException, SettingsCipher. |
+| [SettingsPackage.cs](../../src/StreamStudio.Core/SettingsTransfer/SettingsPackage.cs) | What a settings copy holds and how it's made portable. The copy is a zip with the manifest, the secrets (stream keys and sign-ins, in plain text because the whole zip is locked with the password) and the files below, all relative to the roaming folder. Declares SettingsManifest, SettingsPackage, SettingsPathRoots. |
+| [SettingsTransferService.cs](../../src/StreamStudio.Core/SettingsTransfer/SettingsTransferService.cs) | Puts a password-locked copy of this PC's settings in the cloud library, and brings a copy from another PC here. Declares SettingsTransferStatus, SettingsTransferService. |
 
 ## src/StreamStudio.Core/Shallot
 
@@ -634,7 +644,7 @@
 
 | File | How to read it |
 |---|---|
-| [AppPaths.cs](../../src/StreamStudio.Core/Storage/AppPaths.cs) | Where Stream Studio keeps its files. Roaming (%APPDATA%\\StreamStudio): settings.json, studio.json, shallot.json, layouts.json, face-looks.json, secrets.dat, media\\, recordings\\, obs-backups\\, obs-pictures\\, engine\\ (kept on uninstall). Declares AppPaths. |
+| [AppPaths.cs](../../src/StreamStudio.Core/Storage/AppPaths.cs) | Where Stream Studio keeps its files. Roaming (%APPDATA%\\StreamStudio): settings.json, studio.json, shallot.json, layouts.json, face-looks.json, secrets.dat, media\\, recordings\\, obs-backups\\, obs-pictures\\, engine\\, settings-backups\\, settings-restore\\ (kept on uninstall). Declares AppPaths. |
 | [AtomicFile.cs](../../src/StreamStudio.Core/Storage/AtomicFile.cs) | Writes a file in one step: the new content goes to a temporary file beside it, then replaces the old one, so a crash or a reader never sees half a file. Declares AtomicFile. |
 | [EmoteExporter.cs](../../src/StreamStudio.Core/Storage/EmoteExporter.cs) | Declares IEmoteExporter, EmoteExportResult, EmoteRules, EmoteExporter. Methods to explore: Fail, IsGif, IsPng. |
 | [IMediaLibrary.cs](../../src/StreamStudio.Core/Storage/IMediaLibrary.cs) | The media library (%APPDATA%\\StreamStudio\\media). Imports are validated by content (magic bytes), size-limited and stored under a new random id (see MediaIds); original file names are never used as paths. Declares IMediaLibrary, MediaImportResult, MediaUrls. |
