@@ -102,6 +102,69 @@ public sealed class LibraryServiceTests
         Assert.Equal(1000, (await Service().ListAsync(CancellationToken.None)).UsedBytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Starting_the_same_sound_with_a_new_name_renames_the_cloud_asset_without_reuploading(bool committed)
+    {
+        var request = Request() with { Kind = CloudAssetKind.Audio, Role = CloudAssetRole.Sound, MimeType = "audio/mpeg", Name = "Airhorn.mp3" };
+        var first = await Service().StartAsync(request, CancellationToken.None);
+        if (committed)
+        {
+            _store.Lengths[CloudLibraryRules.BlobName(first.Asset)] = request.Bytes;
+            await Service().CompleteAsync(first.Asset.AssetId, CancellationToken.None);
+        }
+
+        var renamed = await Service().StartAsync(request with { Name = "Bigger airhorn.mp3" }, CancellationToken.None);
+        Assert.Equal(first.Asset.AssetId, renamed.Asset.AssetId);
+        Assert.Equal("Bigger airhorn.mp3", renamed.Asset.Name);
+        Assert.Equal(committed ? null : first.Grant, renamed.Grant);
+        Assert.Equal(renamed.Asset, Assert.Single((await Service().ListAsync(CancellationToken.None)).Assets));
+    }
+
+    [Theory]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Recording, "video/mp4", "Stream.mp4", "Other.mp4", false)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Recording, "video/mp4", "Stream.mp4", "Other.mp4", true)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Clip, "video/mp4", "Clip.mp4", "Other.mp4", false)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Clip, "video/mp4", "Clip.mp4", "Other.mp4", true)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Reel, "video/mp4", "Reel.mp4", "Other.mp4", false)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Reel, "video/mp4", "Reel.mp4", "Other.mp4", true)]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", "Logo.png", "Other.png", false)]
+    [InlineData(CloudAssetKind.Image, CloudAssetRole.Artwork, "image/png", "Logo.png", "Other.png", true)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Artwork, "video/mp4", "Logo.mp4", "Other.mp4", false)]
+    [InlineData(CloudAssetKind.Video, CloudAssetRole.Artwork, "video/mp4", "Logo.mp4", "Other.mp4", true)]
+    public async Task Starting_the_same_non_sound_with_a_new_name_preserves_the_cloud_asset_name(
+        CloudAssetKind kind, CloudAssetRole role, string mime, string name, string newName, bool committed)
+    {
+        var request = Request() with { Kind = kind, Role = role, MimeType = mime, Name = name };
+        var first = await Service().StartAsync(request, CancellationToken.None);
+        if (committed)
+        {
+            _store.Lengths[CloudLibraryRules.BlobName(first.Asset)] = request.Bytes;
+            await Service().CompleteAsync(first.Asset.AssetId, CancellationToken.None);
+        }
+
+        var same = await Service().StartAsync(request with { Name = newName }, CancellationToken.None);
+
+        Assert.Equal(first.Asset.AssetId, same.Asset.AssetId);
+        Assert.Equal(name, same.Asset.Name);
+        Assert.Equal(committed ? null : first.Grant, same.Grant);
+        Assert.Equal(same.Asset, Assert.Single((await Service().ListAsync(CancellationToken.None)).Assets));
+    }
+
+    [Fact]
+    public async Task Starting_the_same_deduplicated_reel_keeps_its_original_name()
+    {
+        var request = Request() with { Kind = CloudAssetKind.Video, Role = CloudAssetRole.Reel, MimeType = "video/mp4", Name = "Clip.mp4" };
+        var first = await Service().StartAsync(request, CancellationToken.None);
+        _store.Lengths[$"assets/{first.Asset.AssetId}/v2.mp4"] = request.Bytes;
+        await Service().CompleteAsync(first.Asset.AssetId, CancellationToken.None);
+
+        var second = await Service().StartAsync(request with { Name = "Different.mp4" }, CancellationToken.None);
+
+        Assert.Equal("Clip.mp4", second.Asset.Name);
+    }
+
     [Fact]
     public async Task Start_rejects_unsupported_formats_and_mismatched_roles()
     {

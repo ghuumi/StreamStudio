@@ -7,7 +7,11 @@ using StreamStudio.Core.Studio;
 namespace StreamStudio.Core.Platforms.Twitch;
 
 public sealed record SoundRewardView(string Id, string Name, int Cost, int? CooldownSeconds, bool Enabled, bool Paused,
-    string? SoundMediaId, string? SoundName, double Volume, bool MissingOnTwitch, bool SkipsRequestQueue);
+    string? SoundMediaId, string? SoundName, double Volume, bool MissingOnTwitch, bool SkipsRequestQueue)
+{
+    public string? SoundId { get; init; }
+    public SoundTrim? SoundTrim { get; init; }
+}
 
 /// <param name="MayHaveBeenMade">For a failed create: Twitch may really have made the reward, so a retry must look before making another.</param>
 /// <param name="RewardId">The new reward's id, whenever Twitch answered with it (a success or any failure after it was made). For an adopt: the reward adopted, or null when there was none.</param>
@@ -33,6 +37,12 @@ public interface ITwitchSoundRewards
     Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default);
+    Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default) =>
+        AdoptUnmappedAsync(rewardId, title, soundMediaId, soundName, volume, cancellationToken);
+    Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default) =>
+        CreateAsync(name, cost, cooldownSeconds, soundMediaId, soundName, volume, cancellationToken);
+    Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default) =>
+        UpdateAsync(id, name, cost, cooldownSeconds, soundMediaId, soundName, volume, cancellationToken);
     Task<SoundRewardResult> PauseAsync(string id, bool paused, CancellationToken cancellationToken = default);
     Task<SoundRewardResult> DeleteAsync(string id, CancellationToken cancellationToken = default);
 }
@@ -89,9 +99,9 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         var remote = reply.Value!.Items.ToDictionary(static r => r.Id, StringComparer.Ordinal);
         var views = mappings.Select(mapping => remote.TryGetValue(mapping.RewardId, out var item)
             ? new SoundRewardView(item.Id, item.Title, item.Cost, item.CooldownSeconds, item.Enabled, item.Paused,
-                mapping.SoundMediaId, mapping.SoundName, mapping.Volume, false, item.SkipRequestQueue)
+                mapping.SoundMediaId, mapping.SoundName, mapping.Volume, false, item.SkipRequestQueue) { SoundId = mapping.SoundId, SoundTrim = mapping.SoundTrim }
             : new SoundRewardView(mapping.RewardId, mapping.SoundName ?? "Sound reward", 0, null, false, true,
-                mapping.SoundMediaId, mapping.SoundName, mapping.Volume, true, false)).ToArray();
+                mapping.SoundMediaId, mapping.SoundName, mapping.Volume, true, false) { SoundId = mapping.SoundId, SoundTrim = mapping.SoundTrim }).ToArray();
         Volatile.Write(ref _rewards, views);
         return SoundRewardResult.Ok;
     }
@@ -109,6 +119,9 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
     internal static bool SameTitle(string? left, string? right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public async Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
+        => await AdoptUnmappedAsync(rewardId, title, soundMediaId, soundName, volume, null, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<SoundRewardResult> AdoptUnmappedAsync(string? rewardId, string title, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default)
     {
         await _change.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -121,7 +134,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
             var mapped = Mappings(session).Select(static m => m.RewardId).ToHashSet(StringComparer.Ordinal);
             var orphan = reply.Value!.Items.FirstOrDefault(r => !mapped.Contains(r.Id) && (rewardId is null ? SameTitle(r.Title, title) : r.Id == rewardId));
             if (orphan is null) return SoundRewardResult.Ok;
-            SaveMapping(session, orphan.Id, soundMediaId, soundName, volume);
+            SaveMapping(session, orphan.Id, soundMediaId, soundName, volume, soundId, trim);
             if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
                 return SoundRewardResult.Failed("The sound couldn't be saved. Fix the storage problem and try again.");
             await RefreshCoreAsync(cancellationToken).ConfigureAwait(false);
@@ -131,6 +144,9 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
     }
 
     public async Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
+        => await CreateAsync(name, cost, cooldownSeconds, soundMediaId, soundName, volume, null, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<SoundRewardResult> CreateAsync(string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default)
     {
         if (Validate(name, cost, cooldownSeconds, soundMediaId) is { } problem) return SoundRewardResult.Failed(problem);
         if (media.GetPath(soundMediaId) is null) return SoundRewardResult.Failed("The sound file is missing. Choose or import it again.");
@@ -151,7 +167,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
             var remote = reply.Value!;
             SoundRewardResult Made(SoundRewardResult result) => result with { RewardId = remote.Id };
             if (!SameAccount(session)) return Made(SoundRewardResult.MadeButFailed("The Twitch connection changed. The new reward is disabled on Twitch; remove it there before trying again."));
-            SaveMapping(session, remote.Id, soundMediaId, soundName, volume);
+            SaveMapping(session, remote.Id, soundMediaId, soundName, volume, soundId, trim);
             if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
                 return Made(SoundRewardResult.MadeButFailed("The sound couldn't be saved. The reward was left disabled on Twitch; if it disappears after restarting, remove it on Twitch before trying again."));
             if (media.GetPath(soundMediaId) is null)
@@ -164,6 +180,9 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
     }
 
     public async Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, CancellationToken cancellationToken = default)
+        => await UpdateAsync(id, name, cost, cooldownSeconds, soundMediaId, soundName, volume, null, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<SoundRewardResult> UpdateAsync(string id, string name, int cost, int? cooldownSeconds, string soundMediaId, string? soundName, double volume, string? soundId, SoundTrim? trim, CancellationToken cancellationToken = default)
     {
         if (Validate(name, cost, cooldownSeconds, soundMediaId) is { } problem) return SoundRewardResult.Failed(problem);
         if (media.GetPath(soundMediaId) is null) return SoundRewardResult.Failed("The sound file is missing. Choose or import it again.");
@@ -174,7 +193,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
             if (session is null || !Mappings(session).Any(r => r.RewardId == id)) return SoundRewardResult.Failed("This reward isn't available for the connected Twitch account.");
             var reply = await CallSameAccountAsync(session, (s, ct) => api.UpdateRewardAsync(s, id, new TwitchRewardDetails(name.Trim(), cost, cooldownSeconds), ct), cancellationToken).ConfigureAwait(false);
             if (!reply.Ok) return Problem(reply.Kind);
-            SaveMapping(session, id, soundMediaId, soundName, volume);
+            SaveMapping(session, id, soundMediaId, soundName, volume, soundId, trim);
             if (!await studio.FlushAndConfirmAsync().ConfigureAwait(false))
                 return SoundRewardResult.Failed("Twitch updated the reward, but the sound couldn't be saved. Fix the storage problem and try again.");
             return WithRefreshWarning(await RefreshCoreAsync(cancellationToken).ConfigureAwait(false));
@@ -337,7 +356,7 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
         finally { _change.Release(); }
     }
 
-    private void SaveMapping(TwitchSession session, string id, string mediaId, string? name, double volume) =>
+    private void SaveMapping(TwitchSession session, string id, string mediaId, string? name, double volume, string? soundId, SoundTrim? trim) =>
         studio.Update(StudioAreas.Alerts, state =>
         {
             var mapping = state.Alerts.SoundRewards.FirstOrDefault(r => r is not null && Matches(r, session) && r.RewardId == id);
@@ -347,6 +366,8 @@ internal sealed class TwitchSoundRewards(TwitchAccount account, TwitchApi api, I
                 state.Alerts.SoundRewards.Add(mapping);
             }
             mapping.SoundMediaId = mediaId;
+            mapping.SoundId = soundId;
+            mapping.SoundTrim = trim;
             mapping.SoundName = name;
             mapping.Volume = volume;
         });

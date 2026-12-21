@@ -5,6 +5,7 @@ using StreamStudio.Core.Common;
 using StreamStudio.Core.Presentation.Recording;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Sounds.Recorder;
 
@@ -402,7 +403,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
             (recording, start, end) = (_recording, _startFrame, _endFrame);
         }
 
-        return WavFile.Render(recording, start, end);
+        return WavFile.Render(recording, start, end, WavFile.GainFor(recording));
     }
 
     /// <summary>
@@ -429,7 +430,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
         }
 
         Publish();
-        (string Folder, string FilePath) saved;
+        (string Folder, string FilePath, string? OriginalFilePath) saved;
         try
         {
             saved = await Task.Run(() => WriteFile(recording, start, end, name)).ConfigureAwait(false);
@@ -458,7 +459,15 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
             return;
         }
 
-        var sound = new RecordedSound(saved.FilePath, name, saved.Folder);
+        var sound = new RecordedSound(saved.FilePath, name, saved.Folder)
+        {
+            OriginalFilePath = saved.OriginalFilePath,
+            Trim = saved.OriginalFilePath is null ? null : new SoundTrim
+            {
+                StartSeconds = (double)start / Rate,
+                EndSeconds = end == recording.Length / 2 ? null : (double)end / Rate,
+            },
+        };
         bool discard;
         lock (_gate)
         {
@@ -694,24 +703,34 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
                 : why ?? (trimmed ? RecorderNotice.Trimmed : RecorderNotice.None);
     }
 
-    private (string Folder, string FilePath) WriteFile(float[] recording, int start, int end, string name)
+    private (string Folder, string FilePath, string? OriginalFilePath) WriteFile(float[] recording, int start, int end, string name)
     {
         BeforeWrite?.Invoke();
         var folder = Path.Combine(_outputFolder, Guid.NewGuid().ToString("N"));
         var filePath = Path.Combine(folder, name + ".wav");
+        var original = start == 0 && end == recording.Length / 2 ? null : Path.Combine(folder, "original.wav");
+        if (original is not null && string.Equals(filePath, original, StringComparison.OrdinalIgnoreCase))
+            original = Path.Combine(folder, "original-capture.wav");
         try
         {
             Directory.CreateDirectory(folder);
+            // The soundboard imports the full capture, so even discarded peaks must set the same gain for both files and the preview.
+            var gain = WavFile.GainFor(recording);
             using var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            WavFile.Write(file, recording, start, end);
+            WavFile.Write(file, recording, start, end, gain);
+            if (original is not null)
+            {
+                using var untouched = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                WavFile.Write(untouched, recording, 0, recording.Length / 2, gain);
+            }
         }
         catch
         {
-            new RecordedSound(filePath, name, folder).Discard();
+            new RecordedSound(filePath, name, folder) { OriginalFilePath = original }.Discard();
             throw;
         }
 
-        return (folder, filePath);
+        return (folder, filePath, original);
     }
 
     /// <summary>Opens the device a source is set to, and starts listening to it. Whatever it was listening to before is closed.</summary>

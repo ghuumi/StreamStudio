@@ -30,6 +30,23 @@ public sealed class SoundRewardQueueTests
     }
 
     [Fact]
+    public async Task Reward_sends_the_saved_trim_and_a_linked_sound_uses_its_current_trim()
+    {
+        var (studio, reward) = Setup();
+        reward.SoundTrim = new SoundTrim { StartSeconds = 1, EndSeconds = 2 };
+        var playback = new Playback();
+        using var queue = new AlertQueue(studio, new RecordingEvents(), new FakeTimeProvider(), NullLogger<AlertQueue>.Instance, playback);
+        queue.AddSoundReward(Event(), reward);
+        Assert.Equal((1d, 2d), (playback.Trim!.StartSeconds, playback.Trim.EndSeconds!.Value));
+
+        reward.SoundId = "linked";
+        studio.Change(s => s.Soundboards[0].Sounds.Add(new SoundItem { Id = "linked", MediaId = reward.SoundMediaId!, Trim = new SoundTrim { StartSeconds = 3 } }));
+        using var next = new AlertQueue(studio, new RecordingEvents(), new FakeTimeProvider(), NullLogger<AlertQueue>.Instance, playback);
+        next.AddSoundReward(Event(), reward);
+        Assert.Equal((3d, (double?)null), (playback.Trim!.StartSeconds, playback.Trim.EndSeconds));
+    }
+
+    [Fact]
     public async Task Skipping_a_reward_leaves_it_unfulfilled()
     {
         var (studio, reward) = Setup();
@@ -164,12 +181,16 @@ public sealed class SoundRewardQueueTests
         public string? Media { get; private set; }
         public double Volume { get; private set; }
         public CancellationToken Token { get; private set; }
+        public SoundTrim? Trim { get; private set; }
         public bool Starts { get; set; } = true;
         public Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started = null)
+            => PlayAsync(id, mediaId, volume, cancellationToken, started, null);
+        public Task<bool> PlayAsync(string id, string mediaId, double volume, CancellationToken cancellationToken, Action? started, SoundTrim? trim)
         {
             Media = mediaId;
             Volume = volume;
             Token = cancellationToken;
+            Trim = trim;
             if (!Starts) return Task.FromResult(false);
             started?.Invoke();
             return Completion.Task.WaitAsync(cancellationToken);

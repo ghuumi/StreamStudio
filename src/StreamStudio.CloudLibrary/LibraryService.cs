@@ -24,7 +24,16 @@ internal sealed class LibraryService(ILibraryCatalog catalog, IObjectStore store
             // The same file asked for again: carry on with it rather than spend the space twice.
             var same = assets.FirstOrDefault(a => a.Sha256 == request!.Sha256 && a.Bytes == request.Bytes
                 && a.Role == request.Role && a.Kind == request.Kind);
-            if (same is not null) return same;
+            if (same is not null)
+            {
+                if (same.Role == CloudAssetRole.Sound && !same.ReadOnly && same.Name != request!.Name.Trim())
+                {
+                    var index = assets.IndexOf(same);
+                    assets[index] = same with { Name = request.Name.Trim() };
+                    return assets[index];
+                }
+                return same;
+            }
 
             if (assets.Count >= CloudLibraryRules.MaxAssets)
                 throw new LibraryException(CloudProblemKind.OverLimit, "The library has too many files.");

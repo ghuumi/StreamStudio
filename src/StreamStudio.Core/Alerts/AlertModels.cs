@@ -61,6 +61,8 @@ public sealed record AlertShow(
     TimeSpan Duration,
     bool Test)
 {
+    public SoundTrim? Trim { get; init; }
+
     public override string ToString() => $"{Kind} alert {Id}";
 }
 

@@ -30,6 +30,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private const string PlayingTag = "playing";
     private const string SoundDragFormat = "StreamStudio.Soundboard.Sound";
     private const string GroupDragFormat = "StreamStudio.Soundboard.Group";
+    private const string SoundHelp = "Click to play. Right-click or press the Menu key or Shift+F10 to edit or trim.";
     private const int ShadeCacheLimit = 64;
 
     private static readonly FontFamily EmojiFont = new("Segoe UI Emoji");
@@ -39,6 +40,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private static readonly SolidColorBrush StatusBrush = Frozen(Parse("#C9C1D9"));
 
     private readonly SoundboardWindowModel _model;
+    private readonly Action<string> _editSound;
     private readonly DispatcherTimer _playingTimer;
     private readonly DispatcherTimer _countdownTimer;
     private readonly Dictionary<string, (Brush Fill, Brush Border)> _shades = new(StringComparer.Ordinal);
@@ -48,6 +50,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private readonly List<Border> _groupDropEnds = [];
     private readonly Style _toolButton;
     private readonly Style _accentButton;
+    private readonly Style _videoButton;
     private readonly Style _soundButton;
     private long _renders;
     private int _plays;
@@ -59,17 +62,22 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private string? _suppressSoundClick;
     private string? _suppressGroupClick;
     private bool _unassignedOpen = true;
+    private int _recordActions;
+    private bool _videoActionBusy;
+    private string? _recordGroupId;
     private bool _draggingGroup;
 
-    public GameSoundboardWindow(SoundboardWindowModel model, ISettingsService settings, ILogger logger)
+    public GameSoundboardWindow(SoundboardWindowModel model, ISettingsService settings, ILogger logger, Action<string>? editSound = null)
         : base(settings, logger, "soundboard window")
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
+        _editSound = editSound ?? (_ => { });
 
         InitializeComponent();
         _toolButton = (Style)Resources["ToolButton"];
         _accentButton = (Style)Resources["AccentButton"];
+        _videoButton = (Style)Resources["VideoButton"];
         _soundButton = (Style)Resources["SoundButton"];
         TitleText.Text = SoundboardWindowPresenter.Title;
         StopAllText.Text = SoundboardWindowPresenter.StopAllLabel;
@@ -157,6 +165,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         if (shown is not null && shown.BoardId != view.BoardId)
         {
             Scroller.ScrollToTop();
+            _recordGroupId = null;
         }
 
         if (shown?.Empty != view.Empty)
@@ -173,6 +182,11 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         if (shown is null || shown.Recording != view.Recording)
         {
             RenderRecording(view.Recording);
+        }
+
+        if (shown is null || shown.VideoRecording != view.VideoRecording)
+        {
+            RenderVideoRecording(view.VideoRecording);
         }
 
         if (shown is null || shown.ShowsTest != view.ShowsTest || shown.TestLabel != view.TestLabel || shown.Testing != view.Testing)
@@ -255,6 +269,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             header.Click += (_, _) =>
             {
                 _unassignedOpen = !_unassignedOpen;
+                _recordGroupId = null;
                 RenderSounds(_model.View);
             };
             SoundGroups.Children.Add(header);
@@ -302,6 +317,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         {
             if (_suppressGroupClick == group.Id) return;
             if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
+            _recordGroupId = _openGroups.Contains(group.Id) ? group.Id : null;
             RenderSounds(_model.View);
         };
         MakeDraggable(header, GroupDragFormat, group.Id);
@@ -400,6 +416,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             Background = fill,
             BorderBrush = border,
             Content = words,
+            ToolTip = SoundHelp,
         };
         MakeDraggable(button, SoundDragFormat, sound.Id);
         button.AllowDrop = true;
@@ -412,20 +429,56 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             DropSound(e, sound.GroupId, sound.Id);
         };
         AutomationProperties.SetName(button, sound.Name);
+        AutomationProperties.SetHelpText(button, SoundHelp);
         var id = sound.Id;
         button.Click += (_, _) => OnSoundClick(button, id);
+        button.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            EditSound(id);
+        };
+        button.PreviewKeyDown += (_, e) =>
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (IsSoundEditKey(key, Keyboard.Modifiers))
+            {
+                e.Handled = true;
+                EditSound(id);
+            }
+        };
         return button;
+    }
+
+    private static bool IsSoundEditKey(Key key, ModifierKeys modifiers) =>
+        key == Key.Apps && modifiers == ModifierKeys.None || key == Key.F10 && modifiers == ModifierKeys.Shift;
+
+    private void EditSound(string id)
+    {
+        if (IsClosed) return;
+        try { _editSound(id); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Couldn't open a sound for editing"); }
     }
 
     private void RenderRecording(SoundboardRecordingView recording)
     {
         RecordText.Text = recording.Label;
         RecordButton.Style = recording.Active ? _accentButton : _toolButton;
-        RecordButton.IsEnabled = !recording.Busy;
+        RecordButton.IsEnabled = !recording.Busy && (_recordActions == 0 || _model.SoundRecorderOpen);
         AutomationProperties.SetName(RecordButton, recording.Name);
         RecordingStatusText.Text = recording.Detail ?? string.Empty;
         RecordingStatusText.Visibility = recording.Detail is null ? Visibility.Collapsed : Visibility.Visible;
         RecordingStatusText.Foreground = recording.IsProblem ? ProblemBrush : StatusBrush;
+    }
+
+    private void RenderVideoRecording(SoundboardRecordingView recording)
+    {
+        VideoText.Text = recording.Label;
+        VideoButton.Style = recording.Active ? _videoButton : _toolButton;
+        VideoButton.IsEnabled = _model.CanRecordVideo && !recording.Busy && !_videoActionBusy;
+        AutomationProperties.SetName(VideoButton, recording.Name);
+        VideoStatusText.Text = recording.Detail ?? string.Empty;
+        VideoStatusText.Visibility = recording.Detail is null ? Visibility.Collapsed : Visibility.Visible;
+        VideoStatusText.Foreground = recording.IsProblem ? ProblemBrush : StatusBrush;
     }
 
     private void MakeSoundDropTarget(FrameworkElement target, Button marker, string? groupId, Brush normalBorder)
@@ -670,19 +723,66 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
 
     private async void OnRecordClick(object sender, RoutedEventArgs e)
     {
-        if (IsClosed) return;
+        if (IsClosed || _recordActions > 0 && !_model.SoundRecorderOpen) return;
+        _recordActions++;
+        if (!_model.SoundRecorderOpen) RecordButton.IsEnabled = false;
+        var failed = false;
         try
         {
-            var result = await _model.RecordSoundAsync();
+            var result = await _model.RecordSoundAsync(_recordGroupId);
             if (IsClosed) return;
-            if (result.Problem is { } problem) ShowProblem(problem);
-            else if (result.LibraryProblem is { } notKept) ShowProblem(RecordingsPickerPresenter.NotKeptText(notKept));
+            if (result.Problem is { } problem)
+            {
+                failed = true;
+                ShowProblem(problem);
+            }
+            else if (result.LibraryProblem is { } notKept)
+            {
+                failed = true;
+                ShowProblem(RecordingsPickerPresenter.NotKeptText(notKept));
+            }
             else if (result.Added) RenderRecording(_model.View.Recording);
         }
         catch (Exception ex)
         {
+            failed = true;
             Logger.LogWarning(ex, "Couldn't record a sound from the soundboard window");
-            if (!IsClosed) ShowProblem("The recorder couldn't open. Try again.");
+            if (!IsClosed) ShowProblem("The sound couldn't be recorded. Try again.");
+        }
+        finally
+        {
+            _recordActions--;
+            if (!IsClosed)
+            {
+                if (failed) RecordButton.IsEnabled = !_model.View.Recording.Busy && (_recordActions == 0 || _model.SoundRecorderOpen);
+                else RenderRecording(_model.View.Recording);
+            }
+        }
+    }
+
+    private async void OnVideoClick(object sender, RoutedEventArgs e)
+    {
+        if (IsClosed || _videoActionBusy || !_model.CanRecordVideo) return;
+        _videoActionBusy = true;
+        VideoButton.IsEnabled = false;
+        try
+        {
+            await _model.ToggleVideoRecordingAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't toggle video recording from the soundboard window");
+            if (!IsClosed)
+            {
+                VideoStatusText.Text = "The video recording couldn't change. Try again.";
+                VideoStatusText.Foreground = ProblemBrush;
+                VideoStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            _videoActionBusy = false;
+            if (!IsClosed) RenderVideoRecording(_model.View.VideoRecording);
         }
     }
 

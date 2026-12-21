@@ -550,7 +550,8 @@ Open **Record** in the sidebar to record the built-in engine's current scene and
 sound, your scenes and a recording clock.
 
 - **Start recording** / **Stop recording**, on **Record**. Stop recording before going live; Go Live
-  waits until you do. The pop-out soundboard's **Record** button records a soundbite instead.
+  waits until you do. The pop-out soundboard also has **Record video** to start or stop local
+  video recording; its separate **Record sound** button records a soundbite instead.
 - **Pause** and **Resume**: nothing is recorded while paused, so the video has no dead time to cut
   later (for example, while a game loads).
 - **Mark this moment** remembers a time in the video, such as a funny moment or a new topic. Marks
@@ -2106,6 +2107,19 @@ exactly what the overlay shows.
   moves work in the pop-out. Click a group to show or hide it; unassigned sounds keep their own
   colour. **Edit group** changes its name or colour; deleting a group makes its sounds unassigned
   and keeps its subgroups in its parent. Dragging and group changes can be undone.
+  To refine an existing sound, click **✏️ Edit** (or right-click it), then use **Trim sound**: move
+  **Start** and **End**, press **Preview trim**, and press **Save trim**. **Use whole sound** restores
+  the full file; Undo also puts back the previous trim. The original file is never overwritten. The
+  **Volume** slider goes from 0% to 200%: 100% is the original level, and quiet sounds can be boosted;
+  loud peaks are limited to prevent distortion. The master volume still applies to every sound. New
+  recordings made from this page keep the full capture, including quiet parts cut when you first saved;
+  older recordings can only be adjusted within the audio they already kept. A sound's name is also its
+  file name; renaming it updates the cloud library copy when it has already been sent, or uses the new
+  name the next time it is sent. If several sounds share the same media file, one cloud name is used
+  for that shared media; the first sound remains the original while it is still on a board, so renaming
+  an alias does not overwrite it. Reordering does not change that selection; the selected sound's
+  current name is reconciled when a sync run is available. While a stream or recording is active,
+  or while another sync is running, a rename may be deferred until the next send.
   Switch between **On stream** and **Only me** (plays in the app, not on
   stream), and use **Stop all sounds** at any time. **Pop out** puts your sound buttons in a small window
   over your game (see [Soundboard over your game](#soundboard-over-your-game)).
@@ -2311,18 +2325,22 @@ screen. To close it, click **×** in its top corner, **Close pop-out** on the **
 
 - Each sound is a button with its emoji, name, colour and key (**Not set** when it has none). Click it to
   play the sound, exactly like on the **Soundboard** page: on stream or only in your headphones, as
-  **On stream** or **Only me** says. The button lights up for a moment.
+  **On stream** or **Only me** says. The button lights up for a moment. Right-click a sound, or focus it
+  and press the **Menu** key or **Shift+F10**, to open its editor in Stream Studio and adjust its trim or volume.
 - Drag a sound onto another group to move it, onto another sound to put it before that sound, or onto
   **Unassigned** to take it out of a group. Drag a group header onto another to reorder it, or open
   a group and drop a group inside it to nest it. The change appears on the **Soundboard** page too
   and can be undone.
 - **+ New group** names a new group. The **+** beside a group names a subgroup inside it. Group
   names must be different on the same board, regardless of capitals or where they're nested.
-- Click **Record** to open **Record a sound**. After recording, choose **Group** before saving to
+- Click **Record sound** to open **Record a sound**. After recording, choose **Group** before saving to
   add the sound directly to a group. **New group**, at the bottom of the list, opens a naming dialog;
   it won't create a group with a name already on this board. The new group is selected for the sound.
-  You can click **Record** again to bring the recorder to the front. Local video recording is on
-  the separate **Record** page.
+  You can click **Record sound** again to bring the recorder to the front. The full capture is kept so
+  you can later trim it again from **Edit**.
+- **Record video** starts local video recording; while it runs, the button shows **Stop** and its clock,
+  and you can stop it there. The clock and status also follow a recording started on the separate
+  **Record** page or with a shortcut. This is independent of the sound recorder.
 - **Stop all** stops every sound that's playing.
 - With more than one board, a button for each board shows along the top. Click one to switch boards.
 - The line at the bottom says whether your sound keys work right now, with **Test keys** next to it (see

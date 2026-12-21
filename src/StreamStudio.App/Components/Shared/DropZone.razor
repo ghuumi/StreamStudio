@@ -1,7 +1,7 @@
 @* Drag-and-drop target plus a Browse button. Files dropped anywhere inside arrive through the WPF shell
    (data-drop-zone → IFileDropService) as real file paths, so validation happens in C#. A zone that takes sounds can
    also offer a Record button and a My recordings button (every sound recorded in Stream Studio, from any page): a recording
-   is handed to OnFiles as a file, just like a picked one, so the page can't tell the difference. *@
+   from My recordings is handed to OnFiles as a file, just like a picked one. *@
 @using StreamStudio.Core.Presentation.Recording
 @using StreamStudio.Core.Recording
 @using StreamStudio.Core.Sounds
@@ -84,8 +84,12 @@
 
     [Parameter] public EventCallback<IReadOnlyList<string>> OnFiles { get; set; }
 
+    /// <summary>Optional handling of a fresh recording, including its untouched capture.</summary>
+    [Parameter] public EventCallback<RecordedSound> OnRecording { get; set; }
+
     [Parameter] public Func<SoundboardGroupPicker?>? RecordingGroups { get; set; }
 
+    /// <summary>Optional soundboard-specific handling of a fresh recording and its selected group.</summary>
     [Parameter] public EventCallback<RecordedSound> OnRecorded { get; set; }
 
     /// <summary>Replaces the default icon and text (the Browse button stays).</summary>
@@ -149,12 +153,13 @@
         if (files.Count > 0) await OnFiles.InvokeAsync(files);
     }
 
-    /// <summary>Opens the recorder and, if she saves a sound, hands it to OnFiles. The recording file is removed afterwards.</summary>
+    /// <summary>Opens the recorder and, if she saves a sound, hands it to the page. The recording file is removed afterwards.</summary>
     private async Task RecordAsync()
     {
         RecordedSound? sound;
         using var groups = RecordingGroups?.Invoke();
         var onRecorded = OnRecorded;
+        var onRecording = OnRecording;
         var onFiles = OnFiles;
         try
         {
@@ -171,6 +176,7 @@
         try
         {
             if (onRecorded.HasDelegate) await onRecorded.InvokeAsync(sound);
+            else if (onRecording.HasDelegate) await onRecording.InvokeAsync(sound);
             else await onFiles.InvokeAsync([sound.FilePath]);
         }
         finally

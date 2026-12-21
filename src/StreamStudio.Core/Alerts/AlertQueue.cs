@@ -152,7 +152,10 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         if (!alert.Test && (!alerts.Enabled || !rule.Enabled)) return AlertAddResult.Off;
         if (!alert.Test && rule.Minimum > 0 && AlertCatalog.Of(alert.Kind).MinimumLabel is not null && alert.Amount < rule.Minimum) return AlertAddResult.BelowMinimum;
 
-        var show = Build(alert, rule, alerts, state.MasterVolume);
+        var show = Build(alert, rule, alerts, state.MasterVolume) with
+        {
+            Trim = SoundTrim.For(state, rule.SoundMediaId, rule.SoundTrim, rule.SoundId),
+        };
         if (!show.ShowPopup && show.SoundMediaId is null && rule.Stickers is null) return AlertAddResult.NothingToShow;
 
         var now = _time.GetUtcNow();
@@ -194,7 +197,8 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         if (reward.SoundMediaId is null || MediaIds.KindOf(reward.SoundMediaId) != MediaKind.Audio || _confirmedSound is null) return AlertAddResult.NothingToShow;
         var show = new AlertShow(Guid.NewGuid().ToString("N"), AlertKind.Redemption, false, AlertText.Fill("{name} redeemed {reward}!", alert),
             null, null, MediaKind.Image, reward.SoundMediaId, Clamp01(reward.Volume * state.MasterVolume),
-                        (state.Alerts?.Box ?? new AlertSettings().Box).Clone(), RewardSoundLimit, alert.Test);
+                        (state.Alerts?.Box ?? new AlertSettings().Box).Clone(), RewardSoundLimit, alert.Test)
+        { Trim = SoundTrim.For(state, reward.SoundMediaId, reward.SoundTrim, reward.SoundId) };
         lock (_gate)
         {
             if (_disposed) return AlertAddResult.Off;
@@ -345,7 +349,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
             volume,
             box,
             TimeSpan.FromSeconds(seconds),
-            alert.Test);
+            alert.Test) { Trim = rule.SoundTrim?.Normalized() };
     }
 
     // Under _gate.
@@ -460,7 +464,7 @@ internal sealed class AlertQueue : IAlertQueue, IDisposable
         var success = false;
         try
         {
-            success = await _confirmedSound!.PlayAsync(entry.Show.Id, entry.Show.SoundMediaId!, entry.Show.Volume, token, () => _events.TriggerStickers(stickers)).ConfigureAwait(false);
+            success = await _confirmedSound!.PlayAsync(entry.Show.Id, entry.Show.SoundMediaId!, entry.Show.Volume, token, () => _events.TriggerStickers(stickers), entry.Show.Trim).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)

@@ -3,6 +3,7 @@
 @using StreamStudio.Core.Presentation.Tools
 @using StreamStudio.Core.Presentation.Widgets
 @using StreamStudio.App.Components.Widgets
+@using StreamStudio.Core.Recording
 @inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IStudioEvents StudioEvents
@@ -106,18 +107,22 @@
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => _goals.Update(goal.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
                             <label>Celebration sound
-                                <select class="ss-input" value="@goal.CelebrationSoundMediaId" @onchange="e => _goals.Update(goal.Id, g => g.CelebrationSoundMediaId = FormValues.EmptyToNull(e.Value))">
+                                <select class="ss-input" value="@SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId)" @onchange="e => PickSound(goal.Id, e)">
                                     <option value="">No sound</option>
+                                    @if (SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                    {
+                                        <option value="@chosen">Your sound</option>
+                                    }
                                     @foreach (var sound in Sounds)
                                     {
-                                        <option value="@sound.MediaId">@sound.Name</option>
+                                        <option value="@sound.Id">@sound.Name</option>
                                     }
                                 </select>
                             </label>
                         </div>
 
                         <StickerTriggerPicker Label="Show stickers when it's reached" Value="@goal.CelebrationStickers" ValueChanged="v => _goals.Update(goal.Id, g => g.CelebrationStickers = v)" />
-                        <DropZone ZoneId="@($"goal-audio-{goal.Id}")" Title="Drop a celebration sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a celebration sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportGoalSound(goal.Id, paths))" />
+                        <DropZone ZoneId="@($"goal-audio-{goal.Id}")" Title="Drop a celebration sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a celebration sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportGoalSound(goal.Id, paths))" OnRecording="@(sound => ImportGoalSound(goal.Id, [sound.OriginalFilePath ?? sound.FilePath], sound.Trim))" />
                         @if (_problems.TryGetValue(goal.Id, out var problem))
                         {
                             <div class="ss-problem">@problem</div>
@@ -169,7 +174,19 @@
         Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), HistoryWords.Reset(old.Title));
     }
 
-    private async Task ImportGoalSound(string id, IReadOnlyList<string> paths)
+    private void PickSound(string id, ChangeEventArgs e)
+    {
+        var value = FormValues.EmptyToNull(e.Value);
+        _goals.Update(id, g =>
+        {
+            var choice = SoundSelection.Pick(Sounds, value, g.CelebrationSoundId, g.CelebrationSoundMediaId, g.CelebrationSoundTrim);
+            g.CelebrationSoundMediaId = choice.MediaId;
+            g.CelebrationSoundId = choice.SoundId;
+            g.CelebrationSoundTrim = choice.Trim;
+        });
+    }
+
+    private async Task ImportGoalSound(string id, IReadOnlyList<string> paths, SoundTrim? trim = null)
     {
         if (paths.Count == 0) return;
         var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
@@ -179,7 +196,7 @@
             return;
         }
         _problems.Remove(id);
-        _goals.Update(id, g => g.CelebrationSoundMediaId = result.MediaId);
+        _goals.Update(id, g => { g.CelebrationSoundMediaId = result.MediaId; g.CelebrationSoundId = null; g.CelebrationSoundTrim = trim; });
     }
 
     private async Task AddOnEnter(KeyboardEventArgs e, string id)

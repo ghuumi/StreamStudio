@@ -46,7 +46,7 @@ internal sealed partial class OverlayHub
 
         if (!string.IsNullOrWhiteSpace(alert.SoundMediaId) && !FileIsMissing(alert.SoundMediaId))
         {
-            var sound = Serialize(new { type = "sound", playId = alert.Id, soundId = "alert", mediaId = alert.SoundMediaId, volume = Clamp01(alert.Volume) });
+            var sound = Serialize(new { type = "sound", playId = alert.Id, soundId = "alert", mediaId = alert.SoundMediaId, volume = Clamp01(alert.Volume), trim = alert.Trim });
             if (_stateProvider.Current.SoundsOnStream)
             {
                 BroadcastToSockets(sound);
@@ -129,7 +129,9 @@ internal sealed partial class OverlayHub
         TriggerStickers(goal.CelebrationStickers);
         if (routeSound && !string.IsNullOrWhiteSpace(goal.CelebrationSoundMediaId))
         {
-            var soundMessage = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = goal.Id, mediaId = goal.CelebrationSoundMediaId, volume = Clamp01(_stateProvider.Current.MasterVolume) });
+            var state = _stateProvider.Current;
+            var trim = SoundTrim.For(state, goal.CelebrationSoundMediaId, goal.CelebrationSoundTrim, goal.CelebrationSoundId);
+            var soundMessage = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = goal.Id, mediaId = goal.CelebrationSoundMediaId, volume = Clamp01(state.MasterVolume), trim });
             if (_stateProvider.Current.SoundsOnStream)
             {
                 BroadcastToSockets(soundMessage);

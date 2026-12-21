@@ -210,14 +210,58 @@ public sealed class SoundItem : IStudioItem
     public string MediaId { get; set; } = "";
     public string? OriginalFileName { get; set; }
 
-    /// <summary>0..1, multiplied by <see cref="StudioState.MasterVolume"/>.</summary>
+    /// <summary>0..2 (200%), multiplied by <see cref="StudioState.MasterVolume"/>. Existing sounds default to 80%.</summary>
     public double Volume { get; set; } = 0.8;
+
+    /// <summary>The part to play, without changing the original media. Null plays the whole file.</summary>
+    public SoundTrim? Trim { get; set; }
 
     /// <summary>Global hotkey such as "Ctrl+Alt+1", or null.</summary>
     public string? Hotkey { get; set; }
 
     /// <summary>Stickers shown whenever this sound plays.</summary>
     public StickerTrigger? Stickers { get; set; }
+
+    /// <summary>Uses the same name for the sound and its file, while keeping the media ID and playback links stable.</summary>
+    public void Rename(string? name)
+    {
+        var value = name?.Trim() ?? "";
+        if (Path.GetExtension(value).ToLowerInvariant() is ".wav" or ".mp3" or ".ogg") value = Path.GetFileNameWithoutExtension(value);
+        Name = string.IsNullOrWhiteSpace(value) ? "Sound" : Recording.RecordingNames.Sanitize(value);
+        var extension = Path.GetExtension(MediaId);
+        if (string.IsNullOrEmpty(extension)) extension = Path.GetExtension(OriginalFileName);
+        if (string.IsNullOrEmpty(extension)) extension = ".wav";
+        OriginalFileName = Name + extension;
+    }
+}
+
+public sealed class SoundTrim
+{
+    public double StartSeconds { get; set; }
+    public double? EndSeconds { get; set; }
+
+    /// <summary>Resolves an old media-only selection as well as a saved selection linked to a soundboard button.</summary>
+    public static SoundTrim? For(StudioState state, string? mediaId, SoundTrim? saved = null, string? soundId = null)
+    {
+        if (string.IsNullOrWhiteSpace(mediaId)) return null;
+        var sounds = (state.Soundboards ?? []).Where(b => b is not null).SelectMany(b => b.Sounds ?? []).Where(s => s is not null);
+        if (soundId is not null)
+        {
+            var linked = sounds.FirstOrDefault(s => s.Id == soundId && s.MediaId == mediaId);
+            if (linked is not null) return linked.Trim?.Normalized();
+        }
+        if (saved is not null) return saved.Normalized();
+        return soundId is null ? sounds.FirstOrDefault(s => s.MediaId == mediaId)?.Trim?.Normalized() : null;
+    }
+
+    public SoundTrim? Normalized()
+    {
+        if (!double.IsFinite(StartSeconds) || EndSeconds is { } end && (!double.IsFinite(end) || end <= StartSeconds))
+            return null;
+        var start = Math.Max(0, StartSeconds);
+        if (EndSeconds is { } finish && finish <= start) return null;
+        return start == 0 && EndSeconds is null ? null : new SoundTrim { StartSeconds = start, EndSeconds = EndSeconds };
+    }
 }
 
 public sealed class Sticker : IStageItem
@@ -312,6 +356,8 @@ public sealed class Goal : IStageItem
     public LayoutBox Box { get; set; } = LayoutBox.CenteredInSafeZone(560, 110, 40);
     public bool CelebrateWhenReached { get; set; } = true;
     public string? CelebrationSoundMediaId { get; set; }
+    public string? CelebrationSoundId { get; set; }
+    public SoundTrim? CelebrationSoundTrim { get; set; }
 
     /// <summary>Stickers shown when the goal is reached.</summary>
     public StickerTrigger? CelebrationStickers { get; set; }
@@ -346,6 +392,8 @@ public sealed class StreamTimer : IStageItem
     public string Label { get; set; } = "";
     public string? EndText { get; set; } = "Time's up!";
     public string? EndSoundMediaId { get; set; }
+    public string? EndSoundId { get; set; }
+    public SoundTrim? EndSoundTrim { get; set; }
 
     /// <summary>Stickers shown when a countdown ends.</summary>
     public StickerTrigger? EndStickers { get; set; }
@@ -515,6 +563,8 @@ public sealed class SoundReward
     public string ClientIdFingerprint { get; set; } = "";
     public string RewardId { get; set; } = "";
     public string? SoundMediaId { get; set; }
+    public string? SoundId { get; set; }
+    public SoundTrim? SoundTrim { get; set; }
     public string? SoundName { get; set; }
     public double Volume { get; set; } = 0.8;
 
@@ -536,6 +586,9 @@ public sealed class AlertRule
 
     /// <summary>File name in the media library, or null for no sound.</summary>
     public string? SoundMediaId { get; set; }
+
+    public string? SoundId { get; set; }
+    public SoundTrim? SoundTrim { get; set; }
 
     /// <summary>The sound's name as she knows it (her soundboard button or the file she picked).</summary>
     public string? SoundName { get; set; }

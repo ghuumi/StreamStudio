@@ -103,6 +103,85 @@ public sealed class CloudSyncJournalTests : IDisposable
     }
 
     [Fact]
+    public void Only_a_sent_file_compares_its_name_when_checking_if_it_is_settled()
+    {
+        var path = Write("a.mp3");
+        var entry = Entry(path, CloudSyncState.Sent, AssetA) with { Name = "Before.mp3" };
+        _journal.Set(entry);
+
+        Assert.True(_journal.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "Before.mp3"));
+        Assert.False(_journal.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "After.mp3"));
+        Assert.True(_journal.IsSettled(path, entry.Bytes, entry.ModifiedTicks));
+
+        _journal.Set(entry with { State = CloudSyncState.KeptHere, AssetId = null, Name = null });
+        Assert.True(_journal.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "After.mp3"));
+        Assert.True(Open().IsSettled(path, entry.Bytes, entry.ModifiedTicks, "After.mp3"));
+    }
+
+    [Fact]
+    public void A_requested_sound_name_and_its_canonical_sound_survive_a_restart_and_upload_notes()
+    {
+        var path = Write("a.mp3");
+        _journal.Set(Entry(path, CloudSyncState.Sent, AssetA) with { Name = "Before.mp3", SoundId = "canonical" });
+        _journal.SetRequestedName(path, "After", "Before");
+
+        var restarted = Open();
+        var entry = restarted.Find(path)!;
+        Assert.Equal(("canonical", "After", "Before"), (entry.SoundId, entry.RequestedName, entry.RequestedSoundName));
+        restarted.SetUpload(entry with { Name = "After.mp3", SoundId = null, RequestedName = null, RequestedSoundName = null });
+        var after = Open().Find(path)!;
+        Assert.Equal(("canonical", "After", "Before"), (after.SoundId, after.RequestedName, after.RequestedSoundName));
+    }
+
+    [Fact]
+    public void An_unconfirmed_name_has_a_bounded_retry_and_a_manual_retry_preserves_the_sent_file()
+    {
+        var path = Write("a.mp3");
+        _journal.Set(Entry(path, CloudSyncState.Sent, AssetA) with { Name = "Before.mp3" });
+        _journal.SetRequestedName(path, "After", "Before");
+        _journal.NoteNameAttempt(AssetA, "After.mp3", Stamp.AddHours(1));
+
+        var reopened = Open();
+        var entry = reopened.Find(path)!;
+        Assert.Equal(("Before.mp3", "After.mp3", "After"), (entry.Name, entry.AttemptedName, entry.RequestedName));
+        Assert.True(reopened.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "After.mp3", Stamp));
+        Assert.False(reopened.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "After.mp3", Stamp.AddHours(1)));
+        Assert.False(reopened.IsSettled(path, entry.Bytes, entry.ModifiedTicks, "Different.mp3", Stamp));
+        Assert.True(reopened.ResetNameAttempt(path));
+        Assert.Equal(CloudSyncState.Sent, reopened.Find(path)!.State);
+        Assert.Null(reopened.Find(path)!.AttemptedName);
+        Assert.Equal("After", reopened.Find(path)!.RequestedName);
+        reopened.ReconcileAsset(AssetA, "After.mp3", "sound");
+        Assert.Equal("After.mp3", Open().Find(path)!.Name);
+    }
+
+    [Fact]
+    public void Reconciling_a_shared_asset_updates_only_sent_entries_and_survives_a_restart()
+    {
+        var first = Write("first.mp3");
+        var second = Write("second.mp3");
+        var rejected = Write("rejected.mp3");
+        var sending = Write("sending.mp3");
+        var other = Write("other.mp3");
+        _journal.Set(Entry(first, CloudSyncState.Sent, AssetA) with { Name = "First.mp3", SoundId = "first" });
+        _journal.Set(Entry(second, CloudSyncState.Sent, AssetA) with { Name = "Second.mp3", SoundId = "second" });
+        _journal.Set(Entry(rejected, CloudSyncState.KeptHere) with { SoundId = "rejected" });
+        _journal.Set(Entry(sending, CloudSyncState.Sending, AssetA) with { SoundId = "sending" });
+        _journal.Set(Entry(other, CloudSyncState.Sent, AssetB) with { Name = "Other.mp3", SoundId = "other" });
+
+        _journal.ReconcileAsset(AssetA, "Canonical.mp3", "first");
+
+        foreach (var journal in new[] { _journal, Open() })
+        {
+            Assert.Equal(("Canonical.mp3", "first"), (journal.Find(first)!.Name, journal.Find(first)!.SoundId));
+            Assert.Equal(("Canonical.mp3", "first"), (journal.Find(second)!.Name, journal.Find(second)!.SoundId));
+            Assert.Equal((CloudSyncState.KeptHere, "rejected"), (journal.Find(rejected)!.State, journal.Find(rejected)!.SoundId));
+            Assert.Equal((CloudSyncState.Sending, "sending"), (journal.Find(sending)!.State, journal.Find(sending)!.SoundId));
+            Assert.Equal(("Other.mp3", "other"), (journal.Find(other)!.Name, journal.Find(other)!.SoundId));
+        }
+    }
+
+    [Fact]
     public void A_library_file_is_here_when_it_was_sent_or_brought_back_but_not_while_it_is_still_going_up()
     {
         _journal.Set(Entry(Write("sent.mp4"), CloudSyncState.Sent, AssetA));

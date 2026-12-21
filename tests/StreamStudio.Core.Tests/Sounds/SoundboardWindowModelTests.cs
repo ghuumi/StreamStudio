@@ -24,6 +24,7 @@ public sealed class SoundboardWindowModelTests
     private readonly InMemorySettings _settings = new();
     private readonly FakeKeys _keys = new();
     private readonly FakeRecorder _recorder = new();
+    private readonly FakeVideo _video = new();
     private readonly FakeMedia _media = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-23T19:30:00-07:00", CultureInfo.InvariantCulture));
 
@@ -121,6 +122,24 @@ public sealed class SoundboardWindowModelTests
     }
 
     [Fact]
+    public async Task The_popout_records_a_sound_with_its_full_capture_and_selected_group()
+    {
+        _studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.Add(new SoundGroup { Id = "group" }));
+        _recorder.OnRecord = _ => new RecordedSound("selected.wav", "Cheer") { OriginalFilePath = "original.wav", Trim = new SoundTrim { StartSeconds = 1.5 } };
+        using var model = NewModel();
+
+        Assert.True((await model.RecordSoundAsync("group")).Added);
+
+        Assert.Equal("original.wav", Assert.Single(_media.Paths));
+        var added = _studio.Current.Soundboards[0].Sounds.Last();
+        Assert.Equal("Cheer", added.Name);
+        Assert.Equal("group", added.GroupId);
+        Assert.Equal(1.5, added.Trim!.StartSeconds);
+        Assert.Equal("test-media", added.MediaId);
+        Assert.Equal("Record a sound", model.View.Recording.Name);
+    }
+
+    [Fact]
     public void A_sound_can_be_dragged_to_another_group_and_put_before_a_sound()
     {
         _studio.Update(StudioAreas.Soundboards, state =>
@@ -172,17 +191,44 @@ public sealed class SoundboardWindowModelTests
         var changes = 0;
         model.Changed += (_, _) => changes++;
 
-        await model.ToggleRecordingAsync();
+        await model.RecordSoundAsync();
         Assert.Equal(1, _recorder.Opens);
         Assert.NotNull(_recorder.Groups);
         Assert.Equal("b1", _recorder.GroupsBoard);
 
         _recorder.SetOpen(true);
 
-        Assert.Equal(("Record", "The sound recorder is open. Bring it to the front."), (model.View.Recording.Label, model.View.Recording.Name));
+        Assert.Equal(("Record sound", "The sound recorder is open. Bring it to the front."), (model.View.Recording.Label, model.View.Recording.Name));
         Assert.True(model.View.Recording.Active);
         Assert.False(model.View.Recording.Busy);
         Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task Video_recording_can_start_stop_and_update_independently_of_the_sound_recorder()
+    {
+        using var model = NewModel();
+        var changes = 0;
+        model.Changed += (_, _) => changes++;
+
+        Assert.True(model.CanRecordVideo);
+        Assert.Equal("Record video", model.View.VideoRecording.Label);
+        _recorder.SetOpen(true);
+        Assert.True(model.View.Recording.Active);
+        Assert.Equal("Record video", model.View.VideoRecording.Label);
+        await model.ToggleVideoRecordingAsync();
+        Assert.Equal(1, _video.Toggles);
+        Assert.Equal("Stop 0:05", model.View.VideoRecording.Label);
+        Assert.True(model.View.Recording.Active);
+        Assert.Equal(2, changes);
+
+        _video.Set(new(Phase: StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(6)));
+        Assert.Equal("Recording · 0:06", model.View.VideoRecording.Detail);
+        await model.ToggleVideoRecordingAsync();
+        Assert.Equal(2, _video.Toggles);
+        Assert.Equal("Record video", model.View.VideoRecording.Label);
+        Assert.True(model.View.Recording.Active);
+        Assert.Equal(0, _recorder.Opens);
     }
 
     [Fact]
@@ -427,11 +473,14 @@ public sealed class SoundboardWindowModelTests
         Assert.False(_studio.HasListeners);
         Assert.False(_keys.HasListeners);
         Assert.False(_recorder.HasListeners);
+        Assert.False(_video.HasListeners);
         _studio.Current.Soundboards[0].Sounds[0].Name = "Big air horn";
         Assert.False(model.Refresh());
         model.SelectBoard("b2");
-        await model.ToggleRecordingAsync();
+        await model.RecordSoundAsync();
+        await model.ToggleVideoRecordingAsync();
         Assert.Equal(0, _recorder.Opens);
+        Assert.Equal(0, _video.Toggles);
         Assert.Equal(0, changes);
         Assert.Equal(0, _settings.Updates);
         Assert.Equal("b1", model.View.BoardId);
@@ -452,7 +501,7 @@ public sealed class SoundboardWindowModelTests
         Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recorder, _media, _time, null!));
     }
 
-    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recorder, _media, _time, NullLogger.Instance);
+    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recorder, _media, _time, NullLogger.Instance, _video);
 
     private static StudioState ThreeBoards() => new()
     {
@@ -551,6 +600,32 @@ public sealed class SoundboardWindowModelTests
         }
 
         public void CloseForQuit() { }
+    }
+
+    private sealed class FakeVideo : IOfflineRecording
+    {
+        public OfflineRecordingStatus Status { get; private set; } = new();
+        public int Toggles { get; private set; }
+        public bool HasListeners => Changed is not null;
+        public event EventHandler? Changed;
+
+        public void Set(OfflineRecordingStatus status)
+        {
+            Status = status;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task ToggleAsync(CancellationToken cancellationToken = default)
+        {
+            Toggles++;
+            Set(Status.Phase == StreamRecordingPhase.Recording ? new() : new(Phase: StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(5)));
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
     }
 
     private sealed class FakeMedia : IMediaLibrary

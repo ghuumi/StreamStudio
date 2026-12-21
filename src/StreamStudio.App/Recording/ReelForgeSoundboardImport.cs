@@ -37,15 +37,15 @@ internal static class ReelForgeSoundboardImport
         ".m4a",
     };
 
-    public static ReelForgeSoundboardBatch FromStreamStudio(StudioState? state, string mediaDirectory)
+    public static ReelForgeSoundboardBatch FromStreamStudio(StudioState? state, string mediaDirectory, string? temporaryDirectory = null, string? ffmpeg = null)
     {
-        var snapshot = SoundboardSoundFiles.Read(state, mediaDirectory);
+        var snapshot = SoundboardSoundFiles.Read(state, mediaDirectory, temporaryDirectory, ffmpeg);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sounds = snapshot.Files
             .Where(sound => seen.Add(sound.Path))
             .Select(sound => new ReelForgeSoundboardSound(RecordingNames.Sanitize(sound.Name), sound.Path))
             .ToArray();
-        return new ReelForgeSoundboardBatch(sounds, snapshot.Unreadable);
+        return new ReelForgeSoundboardBatch(sounds, snapshot.Unreadable, snapshot.TemporaryDirectory ?? (temporaryDirectory is not null && Directory.Exists(temporaryDirectory) ? temporaryDirectory : null));
     }
 
     public static async Task<ReelForgeSoundboardBatch> FromBackupAsync(string backupPath, string temporaryDirectory)

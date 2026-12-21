@@ -26,7 +26,7 @@ public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewa
                 if (attempted)
                 {
                     // Twitch may have made it and the answer got lost: take that one over (by id when it told us), never one she made.
-                    var adopted = await rewards.AdoptUnmappedAsync(madeId, deleted.Name, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, ct).ConfigureAwait(false);
+                    var adopted = await rewards.AdoptUnmappedAsync(madeId, deleted.Name, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, deleted.SoundId, deleted.SoundTrim, ct).ConfigureAwait(false);
                     if (!adopted.Success) throw new HistoryBlockedException(adopted.Error ?? HistoryWords.RewardNotMade);
                     madeId ??= adopted.RewardId;
                 }
@@ -42,7 +42,7 @@ public sealed class RewardChanges(IUndoHistory history, ITwitchSoundRewards rewa
                     var taken = await rewards.TitleTakenByOtherAsync(deleted.Name, ct).ConfigureAwait(false);
                     if (taken is null) throw new HistoryBlockedException(HistoryWords.RewardNotMade);
                     if (taken is true) throw new HistoryCannotApplyException(HistoryWords.RewardTitleTaken);
-                    var result = await rewards.CreateAsync(deleted.Name, deleted.Cost, deleted.CooldownSeconds, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, ct).ConfigureAwait(false);
+                    var result = await rewards.CreateAsync(deleted.Name, deleted.Cost, deleted.CooldownSeconds, deleted.SoundMediaId ?? "", deleted.SoundName, deleted.Volume, deleted.SoundId, deleted.SoundTrim, ct).ConfigureAwait(false);
                     if (result.MayHaveBeenMade || result.Success) attempted = true;
                     if (result.RewardId is not null) madeId = result.RewardId;
                     if (!result.Success) throw new HistoryBlockedException(result.Error ?? HistoryWords.RewardNotMade);

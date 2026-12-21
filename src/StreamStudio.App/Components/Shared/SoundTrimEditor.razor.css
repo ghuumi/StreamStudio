@@ -1,0 +1,6 @@
+.sound-trim-editor { display: flex; flex-direction: column; gap: 10px; padding-block: 8px; }
+.sound-wave { width: 100%; max-width: 576px; height: 64px; border-radius: 6px; background: var(--app-panel-2); }
+.trim-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.trim-controls label { display: flex; flex-direction: column; gap: 5px; color: var(--app-muted); }
+.trim-controls input { width: 100%; }
+.trim-controls span { color: var(--app-text); font-variant-numeric: tabular-nums; }

@@ -25,6 +25,13 @@ public static class WavFile
     /// <summary>How big the file is for <paramref name="frames"/> frames, in bytes.</summary>
     public static long SizeOf(int frames) => HeaderBytes + (long)frames * 4;
 
+    /// <summary>The gain that keeps <paramref name="stereo"/> below <see cref="Ceiling"/> without turning up quiet sound.</summary>
+    public static float GainFor(ReadOnlySpan<float> stereo)
+    {
+        var peak = Waveform.Peak(stereo);
+        return peak > Ceiling ? Ceiling / peak : 1f;
+    }
+
     /// <summary>
     /// True when <paramref name="header"/>, the start of a file that is <paramref name="fileLength"/> bytes long, is
     /// exactly what the recorder writes (48,000 a second, stereo, 16 bits) and has sound in it. Anything after the
@@ -112,17 +119,24 @@ public static class WavFile
         return false;
     }
 
-    /// <summary>Writes the frames of <paramref name="stereo"/> from <paramref name="startFrame"/> up to, not including, <paramref name="endFrame"/>.</summary>
-    public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame)
+    /// <summary>Writes the frames from <paramref name="startFrame"/> up to, not including, <paramref name="endFrame"/>, with gain based on that selection.</summary>
+    public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame) =>
+        Write(output, stereo, startFrame, endFrame, GainFor(Selection(stereo, startFrame, endFrame)));
+
+    /// <summary>Writes the selection using a shared gain, so different selections from the same recording play at the same level.</summary>
+    public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame, float gain)
     {
         ArgumentNullException.ThrowIfNull(output);
+        if (!float.IsFinite(gain) || gain < 0 || gain > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(gain));
+        }
+
         var frames = stereo.Length / 2;
         startFrame = Math.Clamp(startFrame, 0, frames);
         endFrame = Math.Clamp(endFrame, startFrame, frames);
         var count = endFrame - startFrame;
         var selection = stereo[(startFrame * 2)..(endFrame * 2)];
-        var peak = Waveform.Peak(selection);
-        var gain = peak > Ceiling ? Ceiling / peak : 1f;
         var fade = Math.Min(FadeFrames, count / 2);
 
         Span<byte> header = stackalloc byte[HeaderBytes];
@@ -159,14 +173,26 @@ public static class WavFile
     }
 
     /// <summary>The same file, in memory (for playing it back).</summary>
-    public static byte[] Render(ReadOnlySpan<float> stereo, int startFrame, int endFrame)
+    public static byte[] Render(ReadOnlySpan<float> stereo, int startFrame, int endFrame) =>
+        Render(stereo, startFrame, endFrame, GainFor(Selection(stereo, startFrame, endFrame)));
+
+    /// <summary>The same file, in memory, using a shared gain.</summary>
+    public static byte[] Render(ReadOnlySpan<float> stereo, int startFrame, int endFrame, float gain)
     {
         var frames = stereo.Length / 2;
         startFrame = Math.Clamp(startFrame, 0, frames);
         endFrame = Math.Clamp(endFrame, startFrame, frames);
         using var memory = new MemoryStream((int)SizeOf(endFrame - startFrame));
-        Write(memory, stereo, startFrame, endFrame);
+        Write(memory, stereo, startFrame, endFrame, gain);
         return memory.ToArray();
+    }
+
+    private static ReadOnlySpan<float> Selection(ReadOnlySpan<float> stereo, int startFrame, int endFrame)
+    {
+        var frames = stereo.Length / 2;
+        startFrame = Math.Clamp(startFrame, 0, frames);
+        endFrame = Math.Clamp(endFrame, startFrame, frames);
+        return stereo[(startFrame * 2)..(endFrame * 2)];
     }
 
     private static void WriteHeader(Span<byte> header, int frames)

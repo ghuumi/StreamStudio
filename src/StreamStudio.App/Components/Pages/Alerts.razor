@@ -4,6 +4,7 @@
 @using StreamStudio.Core.Alerts
 @using StreamStudio.Core.Presentation.Alerts
 @using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Recording
 @inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IAlertQueue Queue
@@ -118,15 +119,15 @@
 
                 <div class="form-grid">
                     <label>Sound
-                        <select class="ss-input" value="@(rule.SoundMediaId ?? string.Empty)" @onchange="e => PickSound(kind, e)">
+                        <select class="ss-input" value="@(SoundSelection.Value(rule.SoundId, rule.SoundMediaId) ?? string.Empty)" @onchange="e => PickSound(kind, e)">
                             <option value="">No sound</option>
-                            @if (rule.SoundMediaId is { } chosen && !Sounds.Any(s => s.MediaId == chosen))
+                            @if (SoundSelection.Value(rule.SoundId, rule.SoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
                             {
                                 <option value="@chosen">@(rule.SoundName ?? "Your sound")</option>
                             }
                             @foreach (var sound in Sounds)
                             {
-                                <option value="@sound.MediaId">@SoundLabel(sound)</option>
+                                <option value="@sound.Id">@SoundLabel(sound)</option>
                             }
                         </select>
                     </label>
@@ -141,7 +142,7 @@
                 {
                     <div class="ss-field-hint">@noSound</div>
                 }
-                <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(kind, paths))" />
+                <DropZone ZoneId="@($"alert-sound-{kind}")" Title="Drop a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose an alert sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(kind, paths))" OnRecording="@(sound => ImportRecording(kind, sound))" />
 
                 <label class="ss-check"><input type="checkbox" checked="@rule.ShowPopup" @onchange="e => UpdateRule(kind, r => r.ShowPopup = FormValues.Checked(e.Value))" /> Show a popup on stream</label>
                 <StickerTriggerPicker Label="Show stickers with this alert" Value="@rule.Stickers" ValueChanged="v => UpdateRule(kind, r => r.Stickers = v)" />
@@ -249,24 +250,21 @@
 
     private void PickSound(AlertKind kind, ChangeEventArgs e)
     {
-        var id = e.Value?.ToString();
-        if (string.IsNullOrWhiteSpace(id))
-        {
-            UpdateRule(kind, r => { r.SoundMediaId = null; r.SoundName = null; });
-            return;
-        }
-
-        if (!MediaIds.IsValid(id)) return;
-        var name = Sounds.FirstOrDefault(s => s.MediaId == id)?.Name;
+        var value = e.Value?.ToString();
         UpdateRule(kind, r =>
         {
-            if (r.SoundMediaId == id && name is null) return;
-            r.SoundMediaId = id;
-            r.SoundName = name ?? r.SoundName;
+            var choice = SoundSelection.Pick(Sounds, value, r.SoundId, r.SoundMediaId, r.SoundTrim, r.SoundName);
+            r.SoundMediaId = choice.MediaId;
+            r.SoundId = choice.SoundId;
+            r.SoundTrim = choice.Trim;
+            r.SoundName = choice.Name;
         });
     }
 
-    private async Task ImportSound(AlertKind kind, IReadOnlyList<string> paths)
+    private async Task ImportRecording(AlertKind kind, RecordedSound sound) =>
+        await ImportSound(kind, [sound.OriginalFilePath ?? sound.FilePath], sound.Trim, sound.Name);
+
+    private async Task ImportSound(AlertKind kind, IReadOnlyList<string> paths, SoundTrim? trim = null, string? soundName = null)
     {
         if (paths.Count == 0) return;
         var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
@@ -277,10 +275,12 @@
         }
 
         _notes.Remove(kind);
-        var name = StageEditorMath.DisplayNameFromFile(paths[0]);
+        var name = soundName ?? StageEditorMath.DisplayNameFromFile(paths[0]);
         UpdateRule(kind, r =>
         {
             r.SoundMediaId = result.MediaId;
+            r.SoundId = null;
+            r.SoundTrim = trim;
             r.SoundName = name;
         });
     }

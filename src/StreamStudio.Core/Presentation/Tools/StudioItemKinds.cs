@@ -154,7 +154,7 @@ public static class StudioItemKinds
         Copied = HistoryWords.CopiedSound,
         FinishCopy = static (copy, _) =>
         {
-            copy.Name += " copy";
+            copy.Rename(copy.Name + " copy");
             copy.Hotkey = null;
         },
         CopyNextToOriginal = true,

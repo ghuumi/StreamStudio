@@ -1,5 +1,6 @@
 @using StreamStudio.Core.Alerts
 @using StreamStudio.Core.Presentation.Tools
+@using StreamStudio.Core.Recording
 @inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IUndoHistory History
@@ -115,20 +116,20 @@
                         <label>Cooldown in seconds (0 for none) <input class="ss-input" type="number" min="0" @bind="_cooldown" /></label>
                         <label>Volume <input type="range" min="0" max="1" step="0.05" @bind="_volume" /> @Math.Round(_volume * 100)%</label>
                         <label>Sound
-                            <select class="ss-input" @bind="_soundId">
+                            <select class="ss-input" value="@(SoundSelection.Value(_soundId, _soundMediaId) ?? string.Empty)" @onchange="PickSound">
                                 <option value="">Choose a sound</option>
-                                @if (!string.IsNullOrEmpty(_soundId) && !Sounds.Any(s => s.MediaId == _soundId))
+                                @if (SoundSelection.Value(_soundId, _soundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
                                 {
-                                    <option value="@_soundId">@(_soundName ?? "Your sound")</option>
+                                    <option value="@chosen">@(_soundName ?? "Your sound")</option>
                                 }
                                 @foreach (var sound in Sounds)
                                 {
-                                    <option value="@sound.MediaId">@sound.Name</option>
+                                    <option value="@sound.Id">@sound.Name</option>
                                 }
                             </select>
                         </label>
                     </div>
-                    <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="ImportSound" />
+                    <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(paths))" OnRecording="@(sound => ImportSound([sound.OriginalFilePath ?? sound.FilePath], sound.Trim, sound.Name))" />
                     <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
                     @if (_editId is not null)
                     {
@@ -151,8 +152,9 @@
 
 @code {
     private bool _busy, _loading, _editing, _problem;
-    private string? _notice, _editId, _deleteId, _soundName;
-    private string _name = "", _soundId = "";
+    private string? _notice, _editId, _deleteId, _soundName, _soundId;
+    private string _name = "", _soundMediaId = "";
+    private SoundTrim? _soundTrim;
     private int _cost = 100, _cooldown;
     private double _volume = 0.8;
     private StickerTrigger? _stickers;
@@ -200,7 +202,9 @@
     {
         _editing = true;
         _editId = null;
-        _name = _soundId = "";
+        _name = _soundMediaId = "";
+        _soundId = null;
+        _soundTrim = null;
         _soundName = null;
         _cost = 100;
         _cooldown = 0;
@@ -216,7 +220,9 @@
         _name = reward.Name;
         _cost = reward.Cost;
         _cooldown = reward.CooldownSeconds ?? 0;
-        _soundId = reward.SoundMediaId ?? "";
+        _soundMediaId = reward.SoundMediaId ?? "";
+        _soundId = reward.SoundId;
+        _soundTrim = reward.SoundTrim;
         _soundName = reward.SoundName;
         _volume = reward.Volume;
         _stickers = RewardStickers(reward.Id)?.Clone();
@@ -235,13 +241,24 @@
         }, HistoryWords.ChangedStickersRewardShows);
     }
 
-    private async Task ImportSound(IReadOnlyList<string> paths)
+    private void PickSound(ChangeEventArgs e)
+    {
+        var choice = SoundSelection.Pick(Sounds, FormValues.EmptyToNull(e.Value), _soundId, _soundMediaId, _soundTrim, _soundName);
+        _soundMediaId = choice.MediaId ?? "";
+        _soundId = choice.SoundId;
+        _soundTrim = choice.Trim;
+        _soundName = choice.Name;
+    }
+
+    private async Task ImportSound(IReadOnlyList<string> paths, SoundTrim? trim = null, string? name = null)
     {
         if (paths.Count == 0) return;
         var result = await Media.ImportFileAsync(paths[0], MediaKind.Audio);
         if (!result.Success) { _problem = true; _notice = result.Error ?? "That sound couldn't be added."; return; }
-        _soundId = result.MediaId!;
-        _soundName = StageEditorMath.DisplayNameFromFile(paths[0]);
+        _soundMediaId = result.MediaId!;
+        _soundId = null;
+        _soundTrim = trim;
+        _soundName = name ?? StageEditorMath.DisplayNameFromFile(paths[0]);
         _notice = null;
     }
 
@@ -251,10 +268,10 @@
         _busy = true;
         try
         {
-            var soundName = Sounds.FirstOrDefault(s => s.MediaId == _soundId)?.Name ?? _soundName;
+            var soundName = SoundSelection.Find(Sounds, _soundId)?.Name ?? _soundName;
             var result = _editId is null
-                ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume)
-                : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundId, soundName, _volume);
+                ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim)
+                : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim);
             Show(result, "Sound reward saved.");
             if (result.Success)
             {
@@ -298,7 +315,7 @@
     private void Test(SoundRewardView reward)
     {
         var result = Queue.AddSoundReward(new AlertEvent(AlertKind.Redemption, "TestViewer") { Reward = reward.Name, Test = true },
-            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundName = reward.SoundName, Volume = reward.Volume, Stickers = RewardStickers(reward.Id) },
+            new SoundReward { RewardId = reward.Id, SoundMediaId = reward.SoundMediaId, SoundId = reward.SoundId, SoundTrim = reward.SoundTrim, SoundName = reward.SoundName, Volume = reward.Volume, Stickers = RewardStickers(reward.Id) },
             success => _ = InvokeAsync(() =>
             {
                 if (IsDisposed) return;

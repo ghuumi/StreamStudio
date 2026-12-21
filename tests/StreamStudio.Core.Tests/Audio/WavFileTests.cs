@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using StreamStudio.Core.Audio;
 using StreamStudio.Core.Recording;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Recording;
@@ -73,6 +74,49 @@ public sealed class WavFileTests
     }
 
     [Fact]
+    public void A_shared_gain_override_is_used_for_both_full_and_selected_output()
+    {
+        var stereo = Tone.Silence(3000);
+        Tone.Fill(stereo, 0, 1000, 2f, 2f);
+        Tone.Fill(stereo, 1000, 2000, 0.5f, 0.5f);
+        using var full = new MemoryStream();
+        using var selected = new MemoryStream();
+        const float gain = WavFile.Ceiling / 2f;
+
+        WavFile.Write(full, stereo, 0, 3000, gain);
+        WavFile.Write(selected, stereo, 1000, 2000, gain);
+
+        Assert.InRange(Tone.Sample(full.ToArray(), 1500, 0), 8000, 8050);
+        Assert.InRange(Tone.Sample(selected.ToArray(), 500, 0), 8000, 8050);
+    }
+
+    [Fact]
+    public void A_rendered_wav_contains_only_the_selected_frames()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(directory, "source.wav");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var stereo = Tone.Silence(3000);
+            Tone.Fill(stereo, 0, 1000, 0.9f, 0.9f);
+            Tone.Fill(stereo, 1000, 2000, 0.25f, 0.25f);
+            Tone.Fill(stereo, 2000, 3000, 0.9f, 0.9f);
+            File.WriteAllBytes(source, WavFile.Render(stereo, 0, 3000));
+
+            var output = SoundTrimRenderer.Render(source, new SoundTrim { StartSeconds = 1000d / Rate, EndSeconds = 2000d / Rate }, directory, null);
+
+            Assert.NotNull(output);
+            Assert.Equal(WavFile.SizeOf(1000), new FileInfo(output).Length);
+            Assert.Equal(8192, Tone.Sample(File.ReadAllBytes(output), 500, 0));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_selection_writes_only_its_part()
     {
         var stereo = Tone.Silence(3000);
@@ -137,6 +181,28 @@ public sealed class WavFileTests
         Tone.Fill(stereo, 3000, 5000, 0.5f, 0.5f);
 
         Assert.Equal(16384, Tone.Sample(WavFile.Render(stereo, 3000, 5000), 1000, 0));
+    }
+
+    [Fact]
+    public void A_shared_gain_keeps_selections_at_the_same_level_as_the_full_recording()
+    {
+        var stereo = Tone.Silence(6000);
+        Tone.Fill(stereo, 0, 1000, 2f, -2f);
+        Tone.Fill(stereo, 3000, 5000, 0.5f, -0.5f);
+
+        var gain = WavFile.GainFor(stereo);
+        using var file = new MemoryStream();
+        WavFile.Write(file, stereo, 3000, 5000, gain);
+        var selected = WavFile.Render(stereo, 3000, 5000, gain);
+        var full = WavFile.Render(stereo, 0, 6000, gain);
+
+        Assert.Equal(WavFile.Ceiling / 2f, gain);
+        Assert.Equal(file.ToArray(), selected);
+        Assert.Equal(8028, Tone.Sample(selected, 1000, 0));
+        Assert.Equal(-8028, Tone.Sample(selected, 1000, 1));
+        Assert.Equal(Tone.Sample(full, 4000, 0), Tone.Sample(selected, 1000, 0));
+        Assert.Equal(Tone.Sample(full, 4000, 1), Tone.Sample(selected, 1000, 1));
+        Assert.Equal(1f, WavFile.GainFor(Tone.Constant(0.5f, 1000)));
     }
 
     [Fact]

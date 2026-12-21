@@ -4,20 +4,23 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/overlay-renderer.js', import.meta.url), 'utf8');
+const playbackSource = readFileSync(new URL('../../../src/StreamStudio.Overlay/wwwroot/sound-playback.js', import.meta.url), 'utf8');
 
-function setup(play = () => Promise.resolve()) {
+function setup(play = () => Promise.resolve(), shared = false) {
   const sounds = [];
   const results = [];
   const element = () => ({ classList: { add() {} }, style: {}, appendChild() {}, textContent: '', clientWidth: 1920, clientHeight: 1080 });
   class Audio {
-    constructor() { sounds.push(this); }
+    constructor(src) { this.events = {}; if (src !== undefined) { this.src = src; } sounds.push(this); }
+    addEventListener(name, fn) { this.events[name] = fn; }
     play() { return play(); }
     pause() {}
   }
   const sandbox = { Audio, document: { createElement: element }, window: { addEventListener() {}, setInterval() { return 1; } } };
+  if (shared) vm.runInNewContext(playbackSource, sandbox);
   vm.runInNewContext(source, sandbox);
   const renderer = sandbox.window.StreamStudioOverlay.create(element(), { audio: true, soundFinished: (id, ok) => results.push([id, ok]) });
-  return { renderer, sounds, results };
+  return { renderer, sounds, results, sandbox };
 }
 
 const message = { type: 'sound', playId: 'reward', mediaId: 'sound.mp3', confirm: true };
@@ -62,4 +65,61 @@ test('play ids are only names: one like __proto__ plays and stops like any other
   for (const playId of ['__proto__', 'constructor']) renderer.handleMessage({ ...message, playId });
   renderer.handleMessage({ type: 'stopSounds' });
   assert.deepEqual(results, [['__proto__', false], ['constructor', false]]);
+});
+
+test('the shared player forwards trim and keeps confirmation when explicitly stopped', () => {
+  const { renderer, sounds, results } = setup(undefined, true);
+  renderer.handleMessage({ ...message, trim: { startSeconds: 2, endSeconds: 4 } });
+  assert.equal(sounds[0].src, '/media/sound.mp3');
+  assert.equal(sounds[0].crossOrigin, 'anonymous');
+  assert.equal(sounds[0].currentTime, 2);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
+  sounds[0].events.ended();
+  assert.deepEqual(results, [['reward', false]]);
+});
+
+test('a shared player startup exception reports failure and frees its audio slot', () => {
+  let fails = true;
+  const { renderer, results } = setup(() => {
+    if (fails) throw new Error('cannot start');
+    return Promise.resolve();
+  }, true);
+  for (let i = 0; i < 16; i++) renderer.handleMessage({ ...message, playId: `failed-${i}` });
+  assert.deepEqual(results, Array.from({ length: 16 }, (_, i) => [`failed-${i}`, false]));
+
+  fails = false;
+  for (let i = 0; i < 17; i++) renderer.handleMessage({ ...message, playId: `live-${i}` });
+  assert.deepEqual(results[16], ['live-0', false]);
+  assert.equal(results.length, 17);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.equal(results.length, 33);
+});
+
+test('synchronous shared playback completion does not leave a stale handle', () => {
+  const { renderer, results, sandbox } = setup();
+  let stops = 0;
+  sandbox.window.StreamStudioSound = {
+    play(url, volume, trim, onEnd) { onEnd(); return { stop() { stops++; } }; },
+  };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', true]]);
+  assert.equal(stops, 0);
+});
+
+test('a shared player returning no handle reports failure and leaves no entry to stop', () => {
+  const { renderer, results, sandbox } = setup();
+  sandbox.window.StreamStudioSound = { play() { return null; } };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
+});
+
+test('a shared startup exception reports once even when a stop follows', () => {
+  const { renderer, results, sandbox } = setup();
+  sandbox.window.StreamStudioSound = { play() { throw new Error('cannot start'); } };
+  renderer.handleMessage(message);
+  renderer.handleMessage({ type: 'stopSounds' });
+  assert.deepEqual(results, [['reward', false]]);
 });

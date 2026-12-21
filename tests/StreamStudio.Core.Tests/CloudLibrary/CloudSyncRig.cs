@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using StreamStudio.CloudLibrary;
 using StreamStudio.Core.CloudLibrary;
 using StreamStudio.Core.Shell;
@@ -25,6 +26,7 @@ internal sealed class CloudSyncRig : IDisposable
         Transport = new FakeBlockTransport(Api);
         Converter = new FakeConverter(Paths);
         Activity = new FakeActivity();
+        Media = new NoMediaLibrary(Paths);
         Open();
     }
 
@@ -39,6 +41,12 @@ internal sealed class CloudSyncRig : IDisposable
     public FakeConverter Converter { get; }
 
     public FakeActivity Activity { get; }
+
+    public FakeTimeProvider Clock { get; } = new();
+
+    public NoMediaLibrary Media { get; }
+
+    public StreamStudio.Core.Tests.Storage.InMemoryStudio Studio { get; } = new();
 
     public CloudSyncJournal Journal { get; private set; } = null!;
 
@@ -76,11 +84,13 @@ internal sealed class CloudSyncRig : IDisposable
             new CloudUploader(Api, Transport, TimeProvider.System),
             new CloudDownloader(Api, _http),
             Api,
-            new NoMediaLibrary(),
+            Media,
             Journal,
             Converter,
             Activity,
-            NullLogger<CloudSyncService>.Instance);
+            NullLogger<CloudSyncService>.Instance,
+            Studio,
+            Clock);
     }
 }
 
@@ -107,6 +117,8 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
     /// <summary>What starting an upload throws, standing for a refusal or a connection problem.</summary>
     public Exception? Refuse { get; set; }
 
+    public bool KeepDeduplicatedName { get; set; }
+
     /// <summary>What looking at the library throws.</summary>
     public Exception? ListFails { get; set; }
 
@@ -115,6 +127,8 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
 
     /// <summary>Runs when a library file is about to be removed, with its ID, before it is. A test uses it to make something happen part way through a clear.</summary>
     public Func<string, Task>? OnDelete { get; set; }
+
+    public Func<StartUploadRequest, Task>? OnStart { get; set; }
 
     /// <summary>Puts a file in the library that didn't come from this PC.</summary>
     public CloudAsset Seed(CloudAssetRole role, string name, CloudAssetState state = CloudAssetState.Committed, bool readOnly = false)
@@ -155,17 +169,27 @@ internal sealed class FakeLibraryApi : ICloudLibraryApi
         });
     }
 
-    public Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken)
+    public async Task<StartUploadResponse> StartUploadAsync(StartUploadRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Requests.Add(request);
+        if (OnStart is { } hook) await hook(request);
+        cancellationToken.ThrowIfCancellationRequested();
         if (Refuse is not null) throw Refuse;
 
         var same = _assets.FirstOrDefault(a => a.Sha256 == request.Sha256 && a.Bytes == request.Bytes && a.Role == request.Role && a.Kind == request.Kind);
-        if (same is { State: CloudAssetState.Committed }) return Task.FromResult(new StartUploadResponse { Asset = same, Grant = null });
+        if (same is { State: CloudAssetState.Committed })
+        {
+            if (!same.ReadOnly && !KeepDeduplicatedName && same.Name != request.Name)
+            {
+                var index = _assets.IndexOf(same);
+                same = _assets[index] = same with { Name = request.Name };
+            }
+            return new StartUploadResponse { Asset = same, Grant = null };
+        }
 
         var asset = same ?? Add(request, CloudAssetState.Pending);
-        return Task.FromResult(new StartUploadResponse { Asset = asset, Grant = GrantFor(asset) });
+        return new StartUploadResponse { Asset = asset, Grant = GrantFor(asset) };
     }
 
     public Task<TransferGrant> RefreshUploadGrantAsync(string assetId, CancellationToken cancellationToken) =>
@@ -299,6 +323,8 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
 
     public byte[]? LastOutputBytes { get; private set; }
 
+    public byte[]? OutputBytes { get; set; }
+
     /// <summary>Runs while a file is being converted, before its copy is made.</summary>
     public Func<Task>? OnConvert { get; set; }
 
@@ -322,12 +348,17 @@ internal sealed class FakeConverter(AppPaths paths) : ICloudFileConverter
 
         Directory.CreateDirectory(paths.CloudConvertDir);
         LastOutput = Path.Combine(paths.CloudConvertDir, Guid.NewGuid().ToString("N") + extension);
-        LastOutputBytes = [.. start, .. fingerprint];
+        LastOutputBytes = OutputBytes ?? [.. start, .. fingerprint];
         await File.WriteAllBytesAsync(LastOutput, LastOutputBytes, cancellationToken);
         return LastOutput;
     }
 
-    public void Sweep() => Sweeps++;
+    public void Sweep()
+    {
+        Sweeps++;
+        if (!Directory.Exists(paths.CloudConvertDir)) return;
+        foreach (var file in Directory.EnumerateFiles(paths.CloudConvertDir)) File.Delete(file);
+    }
 }
 
 /// <summary>Says whether a stream or a recording is running, and tells the sync when that changes.</summary>
@@ -354,15 +385,21 @@ internal sealed class FakeActivity : IStudioActivity
     }
 }
 
-internal sealed class NoMediaLibrary : IMediaLibrary
+internal sealed class NoMediaLibrary(AppPaths paths) : IMediaLibrary
 {
+    public List<string?> Lookups { get; } = [];
+
     public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
 
     public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(MediaImportResult.Fail("no"));
 
-    public string? GetPath(string? mediaId) => null;
+    public string? GetPath(string? mediaId)
+    {
+        Lookups.Add(mediaId);
+        return mediaId is not null && File.Exists(Path.Combine(paths.MediaDir, mediaId)) ? Path.Combine(paths.MediaDir, mediaId) : null;
+    }
 
     public void Delete(string? mediaId)
     {

@@ -10,6 +10,8 @@ using Microsoft.Win32;
 using System.Windows.Automation;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
+using StreamStudio.Core.Tools;
+using StreamStudio.Core.Sounds.Recorder;
 
 namespace StreamStudio.App.Recording;
 
@@ -23,7 +25,7 @@ public interface IReelForgeEditor
     Task<bool> CloseAsync(bool force = false);
 }
 
-internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studio, ILogger<ReelForgeEditor> logger) : IReelForgeEditor
+internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studio, ILogger<ReelForgeEditor> logger, IToolLocator? tools = null) : IReelForgeEditor
 {
     private EditorWindow? _window;
 
@@ -34,7 +36,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studi
     {
         if (_window is null)
         {
-            _window = new EditorWindow(paths, studio, logger) { Owner = Application.Current.MainWindow };
+            _window = new EditorWindow(paths, studio, logger, tools) { Owner = Application.Current.MainWindow };
             _window.Closed += (_, _) => _window = null;
         }
         _window.Show();
@@ -91,6 +93,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studi
         private readonly ILogger _logger;
         private readonly AppPaths _paths;
         private readonly IStudioStateProvider _studio;
+        private readonly IToolLocator? _tools;
         private Task? _initializing;
         private bool _ready;
         private bool _importing;
@@ -106,11 +109,12 @@ internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studi
         private string? _soundImportDirectory;
         private int _soundImportSkipped;
 
-        public EditorWindow(AppPaths paths, IStudioStateProvider studio, ILogger logger)
+        public EditorWindow(AppPaths paths, IStudioStateProvider studio, ILogger logger, IToolLocator? tools)
         {
             _paths = paths;
             _studio = studio;
             _logger = logger;
+            _tools = tools;
             Title = "ReelForge - Stream Studio";
             Width = 1200;
             Height = 850;
@@ -399,12 +403,16 @@ internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studi
             _importing = true;
             SetImportButtons();
             _status.Text = "Finding your Stream Studio soundboard sounds...";
+            string? directory = null;
             try
             {
                 var state = _studio.Current;
-                var batch = await Task.Run(() => ReelForgeSoundboardImport.FromStreamStudio(state, _paths.MediaDir));
+                directory = NewSoundImportDirectory();
+                var batch = await Task.Run(() => ReelForgeSoundboardImport.FromStreamStudio(state, _paths.MediaDir, directory,
+                    _tools?.FfmpegPath ?? SoundboardSoundFiles.FindFfmpeg(_paths.ToolsDir)));
                 if (batch.Sounds.Count == 0)
                 {
+                    DeleteSoundImportDirectory(directory);
                     _importing = false;
                     SetImportButtons();
                     _status.Text = batch.Skipped > 0
@@ -417,6 +425,7 @@ internal sealed class ReelForgeEditor(AppPaths paths, IStudioStateProvider studi
             }
             catch (Exception ex)
             {
+                if (directory is not null) DeleteSoundImportDirectory(directory);
                 _importing = false;
                 SetImportButtons();
                 _logger.LogWarning("ReelForge could not read the Stream Studio soundboard ({ErrorType})", ex.GetType().Name);

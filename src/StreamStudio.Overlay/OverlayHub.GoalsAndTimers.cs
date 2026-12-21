@@ -132,7 +132,9 @@ internal sealed partial class OverlayHub
                 TriggerStickers(timer.EndStickers);
                 if (!string.IsNullOrWhiteSpace(timer.EndSoundMediaId))
                 {
-                    var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = timer.Id, mediaId = timer.EndSoundMediaId, volume = Clamp01(_stateProvider.Current.MasterVolume) });
+                    var state = _stateProvider.Current;
+                    var trim = SoundTrim.For(state, timer.EndSoundMediaId, timer.EndSoundTrim, timer.EndSoundId);
+                    var message = Serialize(new { type = "sound", playId = StudioIds.New(), soundId = timer.Id, mediaId = timer.EndSoundMediaId, volume = Clamp01(state.MasterVolume), trim });
                     if (_stateProvider.Current.SoundsOnStream)
                     {
                         BroadcastToSockets(message);

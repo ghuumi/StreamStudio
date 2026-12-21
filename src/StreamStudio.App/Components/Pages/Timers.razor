@@ -3,6 +3,7 @@
 @using StreamStudio.App.Components.Widgets
 @using StreamStudio.Core.Presentation.Tools
 @using StreamStudio.Core.Presentation.Widgets
+@using StreamStudio.Core.Recording
 @inherits SubscribingComponent
 @inject IStudioService Studio
 @inject IStudioEvents StudioEvents
@@ -101,23 +102,27 @@
                             <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithOpacity(timer.Style.Background, e.Value))" /></label>
                             <label class="ss-check"><input type="checkbox" checked="@WidgetStyle.IsNone(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithNone(e.Value, 0.55))" /> No background</label>
                             <label>End sound
-                                <select class="ss-input" value="@timer.EndSoundMediaId" @onchange="e => _timers.Update(timer.Id, t => t.EndSoundMediaId = FormValues.EmptyToNull(e.Value))">
+                                <select class="ss-input" value="@SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId)" @onchange="e => PickSound(timer.Id, e)">
                                     <option value="">No sound</option>
-                                    @foreach (var sound in Sounds) { <option value="@sound.MediaId">@sound.Name</option> }
+                                    @if (SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                    {
+                                        <option value="@chosen">Your sound</option>
+                                    }
+                                    @foreach (var sound in Sounds) { <option value="@sound.Id">@sound.Name</option> }
                                 </select>
                             </label>
                         </div>
                         <div class="ss-row compact-row">
                             <label class="ss-check"><input type="checkbox" checked="@timer.Visible" @onchange="e => _timers.Update(timer.Id, t => t.Visible = FormValues.Checked(e.Value))" /> Show on stream</label>
                             <label class="ss-check"><input type="checkbox" checked="@timer.HideWhenDone" @onchange="e => _timers.Update(timer.Id, t => t.HideWhenDone = FormValues.Checked(e.Value))" /> Hide 5 seconds after it ends</label>
-                            <FluentButton OnClick="@(() => TestEndSound(timer.EndSoundMediaId))">Test sound</FluentButton>
+                            <FluentButton OnClick="@(() => TestEndSound(timer.EndSoundId, timer.EndSoundMediaId))">Test sound</FluentButton>
                         </div>
                         @if (usedBy.Count > 0)
                         {
                             <div class="ss-warning">Used by the @string.Join(", ", usedBy) screen. Delete will clear the screen link; Undo restores it.</div>
                         }
                         <StickerTriggerPicker Label="Show stickers when it ends" Value="@timer.EndStickers" ValueChanged="v => _timers.Update(timer.Id, t => t.EndStickers = v)" />
-                        <DropZone ZoneId="@($"timer-audio-{timer.Id}")" Title="Drop an end sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportEndSound(timer.Id, paths))" />
+                        <DropZone ZoneId="@($"timer-audio-{timer.Id}")" Title="Drop an end sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportEndSound(timer.Id, paths))" OnRecording="@(sound => ImportEndSound(timer.Id, [sound.OriginalFilePath ?? sound.FilePath], sound.Trim))" />
                         @if (_problems.TryGetValue(timer.Id, out var problem)) { <div class="ss-problem">@problem</div> }
                         <div class="ss-row compact-row">
                             <PositionButtons Box="@timer.Box" OnPlace="@(pos => _timers.Place(timer.Id, pos))" />
@@ -176,19 +181,31 @@
         _timers.Update(id, t => t.TargetTime = target, HistoryWords.ChangedWhenTimerEnds);
     }
 
-    private void TestEndSound(string? mediaId)
+    private void TestEndSound(string? soundId, string? mediaId)
     {
-        var sound = Studio.Current.Soundboards.SelectMany(b => b.Sounds).FirstOrDefault(s => s.MediaId == mediaId);
+        var sound = SoundSelection.Preview(Sounds, soundId, mediaId);
         if (sound is not null) StudioEvents.PreviewSound(sound.Id); else _pageProblem = string.IsNullOrWhiteSpace(mediaId) ? "Choose a sound first." : "Imported timer sounds play on stream when the timer ends.";
     }
 
-    private async Task ImportEndSound(string id, IReadOnlyList<string> paths)
+    private void PickSound(string id, ChangeEventArgs e)
+    {
+        var value = FormValues.EmptyToNull(e.Value);
+        _timers.Update(id, t =>
+        {
+            var choice = SoundSelection.Pick(Sounds, value, t.EndSoundId, t.EndSoundMediaId, t.EndSoundTrim);
+            t.EndSoundMediaId = choice.MediaId;
+            t.EndSoundId = choice.SoundId;
+            t.EndSoundTrim = choice.Trim;
+        });
+    }
+
+    private async Task ImportEndSound(string id, IReadOnlyList<string> paths, SoundTrim? trim = null)
     {
         if (paths.Count == 0) return;
         var result = await MediaLibrary.ImportFileAsync(paths[0], MediaKind.Audio);
         if (!result.Success) { _problems[id] = result.Error ?? "That sound could not be added."; return; }
         _problems.Remove(id);
-        _timers.Update(id, t => t.EndSoundMediaId = result.MediaId, HistoryWords.ChangedTimerEndSound);
+        _timers.Update(id, t => { t.EndSoundMediaId = result.MediaId; t.EndSoundId = null; t.EndSoundTrim = trim; }, HistoryWords.ChangedTimerEndSound);
     }
 
     private static string KindDescription(StreamTimer timer) => timer.Kind switch { TimerKind.Countdown => "Counts down from a duration.", TimerKind.CountdownTo => timer.TargetTime is null ? "Choose an end time." : $"Ends {timer.TargetTime.Value.LocalDateTime:g}.", TimerKind.Stopwatch => "Counts up until you pause or reset.", TimerKind.StreamUptime => "Starts when you go live.", _ => string.Empty };

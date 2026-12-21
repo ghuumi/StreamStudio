@@ -121,6 +121,69 @@ public sealed class RecorderSessionReviewTests
     }
 
     [Fact]
+    public async Task A_trimmed_capture_keeps_the_full_original_for_later_soundboard_edits()
+    {
+        using var rig = new SessionRig();
+        await rig.RecordToneAsync(3);
+        rig.KeepAll();
+        rig.Session.SetStart(500);
+        rig.Session.SetEnd(2000);
+        await rig.Session.SaveAsync();
+        var sound = (await rig.Session.Completion)!;
+
+        Assert.NotNull(sound.OriginalFilePath);
+        Assert.Equal(.5, sound.Trim!.StartSeconds);
+        Assert.Equal(2, sound.Trim.EndSeconds);
+        Assert.True(WavFile.TryGetFrames(await File.ReadAllBytesAsync(sound.OriginalFilePath), new FileInfo(sound.OriginalFilePath).Length, out var frames));
+        Assert.Equal(3 * 48000, frames);
+        Assert.Equal(WavFile.SizeOf(1500 * 48), new FileInfo(sound.FilePath).Length);
+
+        sound.Discard();
+        Assert.False(File.Exists(sound.OriginalFilePath));
+    }
+
+    [Fact]
+    public async Task A_loud_discarded_section_does_not_make_the_original_quieter_than_the_preview_or_selected_file()
+    {
+        using var rig = new SessionRig();
+        await rig.Session.StartAsync();
+        rig.Record();
+        rig.Feed(rig.Mic, Tone.Constant(2f, SessionRig.Rate), 0);
+        rig.Feed(rig.Mic, Tone.Constant(0.5f, SessionRig.Rate), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(3));
+        rig.Session.Stop();
+        rig.KeepAll();
+        rig.Session.SetStart(1000);
+        rig.Session.SetEnd(2000);
+
+        var preview = rig.Session.RenderPreview()!;
+        var expected = (short)MathF.Round(0.5f * WavFile.Ceiling / 2f * 32767f);
+        Assert.Equal(expected, Tone.Sample(preview, 500, 0));
+        Assert.Equal(expected, Tone.Sample(preview, 500, 1));
+
+        rig.Session.SetEnd(3000);
+        rig.Session.SetStart(0);
+        rig.Session.SetEnd(1000);
+        Assert.Equal((short)MathF.Round(WavFile.Ceiling * 32767f), Tone.Sample(rig.Session.RenderPreview()!, 500, 0));
+        rig.Session.SetEnd(2000);
+        rig.Session.SetStart(1000);
+        Assert.Equal(preview, rig.Session.RenderPreview());
+
+        await rig.Session.SaveAsync();
+        var sound = (await rig.Session.Completion)!;
+        var original = await File.ReadAllBytesAsync(sound.OriginalFilePath!);
+        var playback = SoundTrimRenderer.Render(sound.OriginalFilePath!, sound.Trim!, Path.Combine(rig.Folder, "trims"), null);
+        var exported = await File.ReadAllBytesAsync(playback!);
+
+        Assert.Equal(preview, await File.ReadAllBytesAsync(sound.FilePath));
+        Assert.Equal(expected, Tone.Sample(original, SessionRig.Rate + 500, 0));
+        Assert.Equal(expected, Tone.Sample(original, SessionRig.Rate + 500, 1));
+        Assert.Equal(expected, Tone.Sample(exported, 500, 0));
+        Assert.Equal(expected, Tone.Sample(exported, 500, 1));
+        Assert.Equal((short)MathF.Round(WavFile.Ceiling * 32767f), Tone.Sample(original, 500, 0));
+    }
+
+    [Fact]
     public async Task The_recording_has_a_picture_to_trim_by()
     {
         using var rig = new SessionRig();
