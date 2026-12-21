@@ -46,9 +46,17 @@ function Set-RedirectUris([string]$clientId)
     try
     {
         Set-Content $bodyFile $body
-        Az rest --method PATCH --uri "https://graph.microsoft.com/v1.0/applications(appId='$clientId')" --headers 'Content-Type=application/json' --body "@$bodyFile" -o none
+        Az rest --method PATCH --uri (Get-GraphApplicationUri $clientId) --headers 'Content-Type=application/json' --body "@$bodyFile" -o none
     }
     finally { Remove-Item $bodyFile -ErrorAction SilentlyContinue }
+}
+
+# The app registration's Graph address by its object ID. The applications(appId='...') form has parentheses, which
+# Windows' az.cmd hands to cmd.exe unquoted, so the command line breaks.
+function Get-GraphApplicationUri([string]$clientId)
+{
+    $objectId = (Az ad app show --id $clientId --query id -o tsv).Trim()
+    "https://graph.microsoft.com/v1.0/applications/$objectId"
 }
 
 function Publish-Broker([string]$functionApp)
@@ -58,7 +66,8 @@ function Publish-Broker([string]$functionApp)
     Push-Location $project
     try
     {
-        & func azure functionapp publish $functionApp
+        # Named outright: local.settings.json, which would otherwise say so, is never checked in.
+        & func azure functionapp publish $functionApp --dotnet-isolated
         if ($LASTEXITCODE -ne 0) { throw "The cloud library could not be deployed to $functionApp" }
     }
     finally
@@ -168,7 +177,7 @@ $bodyFile = New-TemporaryFile
 try
 {
     Set-Content $bodyFile $body
-    Az rest --method PATCH --uri "https://graph.microsoft.com/v1.0/applications(appId='$clientId')" --headers 'Content-Type=application/json' --body "@$bodyFile" -o none
+    Az rest --method PATCH --uri (Get-GraphApplicationUri $clientId) --headers 'Content-Type=application/json' --body "@$bodyFile" -o none
 }
 finally { Remove-Item $bodyFile -ErrorAction SilentlyContinue }
 
