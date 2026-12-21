@@ -42,6 +42,19 @@ internal static class SoundTrimRenderer
 
     private static bool IsWav(string source) => string.Equals(Path.GetExtension(source), ".wav", StringComparison.OrdinalIgnoreCase);
 
+    private static void CopyExactly(FileStream input, FileStream output, int length)
+    {
+        var buffer = new byte[Math.Min(length, 81920)];
+        var remaining = length;
+        while (remaining > 0)
+        {
+            var count = input.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+            if (count == 0) throw new EndOfStreamException();
+            output.Write(buffer, 0, count);
+            remaining -= count;
+        }
+    }
+
     private static bool TryWav(string source, string output, SoundTrim trim)
     {
         using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -84,9 +97,9 @@ internal static class SoundTrimRenderer
         using (var writer = new FileStream(output, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             input.Position = 0;
-            input.CopyTo(writer, (int)dataChunk.At + 8);
+            CopyExactly(input, writer, (int)dataChunk.At + 8);
             input.Position = dataChunk.At + 8 + start * alignment;
-            input.CopyTo(writer, length);
+            CopyExactly(input, writer, length);
             writer.Position = 4;
             Span<byte> number = stackalloc byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(number, sizeOf);

@@ -180,6 +180,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             RenderRecording(view.Recording);
         }
 
+        RenderVideoRecording(_model.VideoRecordingStatus);
+
         if (shown is null || shown.ShowsTest != view.ShowsTest || shown.TestLabel != view.TestLabel || shown.Testing != view.Testing)
         {
             TestButton.Visibility = view.ShowsTest ? Visibility.Visible : Visibility.Collapsed;
@@ -422,6 +424,15 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         AutomationProperties.SetName(button, sound.Name);
         var id = sound.Id;
         button.Click += (_, _) => OnSoundClick(button, id);
+        button.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Apps || e.Key == Key.F10 && (e.KeyboardDevice.Modifiers & ModifierKeys.Shift) != 0)
+            {
+                e.Handled = true;
+                try { _editSound(id); }
+                catch (Exception ex) { Logger.LogWarning(ex, "Couldn't open a sound for editing"); }
+            }
+        };
         button.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -429,6 +440,13 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             catch (Exception ex) { Logger.LogWarning(ex, "Couldn't open a sound for editing"); }
         };
         return button;
+    }
+
+    private void RenderVideoRecording(OfflineRecordingStatus status)
+    {
+        VideoRecordText.Text = status.Active ? (status.Paused ? "Resume video" : "Stop video") : "Record video";
+        VideoRecordButton.Style = status.Active ? _accentButton : _toolButton;
+        AutomationProperties.SetName(VideoRecordButton, status.Active ? "Stop video recording" : "Start video recording");
     }
 
     private void RenderRecording(SoundboardRecordingView recording)
@@ -667,6 +685,19 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     {
         if (IsClosed) return;
         _model.SelectBoard(boardId);
+    }
+
+    private async void OnVideoRecordClick(object sender, RoutedEventArgs e)
+    {
+        if (IsClosed) return;
+        try
+        {
+            await _model.ToggleVideoRecordingAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't change video recording");
+        }
     }
 
     private void OnStopAllClick(object sender, RoutedEventArgs e)

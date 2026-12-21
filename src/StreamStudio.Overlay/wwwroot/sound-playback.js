@@ -193,12 +193,31 @@
   async function loadEditor(url, canvas) {
     var ac = audioContext();
     if (!ac) { throw new Error('Sound editing is not available in this browser.'); }
+    var metadata = new Audio();
+    try {
+      metadata.preload = 'metadata';
+      var duration = await new Promise(function (resolve, reject) {
+        metadata.addEventListener('loadedmetadata', function () { resolve(metadata.duration); });
+        metadata.addEventListener('error', function () { reject(new Error('The sound file could not be opened.')); });
+        metadata.crossOrigin = 'anonymous';
+        metadata.src = url;
+      });
+      if (!Number.isFinite(duration) || duration <= 0 || duration > 600) {
+        throw new Error('This sound is too long to open safely in the editor.');
+      }
+    } finally {
+      try { metadata.pause(); } catch (_) { }
+      try { metadata.removeAttribute('src'); } catch (_) { }
+    }
     var response = await fetch(url);
     if (!response.ok) { throw new Error('The sound file could not be opened.'); }
     var data = await response.arrayBuffer();
     var buffer = await ac.decodeAudioData(data);
     var duration = buffer.duration;
     if (!Number.isFinite(duration) || duration <= 0) { throw new Error('The sound has no playable audio.'); }
+    if (duration > 600 || buffer.length * buffer.numberOfChannels * 4 > 256 * 1024 * 1024) {
+      throw new Error('This sound is too long to open safely in the editor.');
+    }
     var channels = [];
     for (var c = 0; c < buffer.numberOfChannels; c++) { channels.push(buffer.getChannelData(c)); }
     var bars = [];

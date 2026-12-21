@@ -714,12 +714,14 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
         try
         {
             Directory.CreateDirectory(folder);
+            var fullPeak = Waveform.Peak(recording);
+            var gain = fullPeak > WavFile.Ceiling ? WavFile.Ceiling / fullPeak : 1f;
             using var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            WavFile.Write(file, recording, start, end);
+            WavFile.Write(file, recording, start, end, gain);
             if (original is not null)
             {
                 using var untouched = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                WavFile.Write(untouched, recording, 0, recording.Length / 2);
+                WavFile.Write(untouched, recording, 0, recording.Length / 2, gain);
             }
         }
         catch

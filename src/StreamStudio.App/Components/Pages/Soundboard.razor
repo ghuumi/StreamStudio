@@ -153,6 +153,7 @@
     private string? _groupDialogSoundId;
     private bool _revealEditor;
     private bool _revealGroupEditor;
+    private readonly Dictionary<string, (string? MediaId, string Name)> _knownSoundNames = new(StringComparer.Ordinal);
     private System.Threading.Timer? _countdown;
     private StudioState State => Studio.Current;
     private string? SelectedBoardId => State.Soundboards.Any(b => b.Id == _selectedBoardId) ? _selectedBoardId : State.Soundboards.FirstOrDefault()?.Id;
@@ -231,6 +232,8 @@
         Watch(PopOut);
         Watch(SoundKeyService, SyncCountdown);
         SyncCountdown();
+        Listen(Studio, OnStudioNameChanged);
+        CaptureSoundNames();
         EnsureBoard();
     }
 
@@ -257,6 +260,29 @@
     private void TogglePopOut() => PopOut.Toggle();
     private void ToggleTest() { if (SoundKeyService.State.Testing) SoundKeyService.StopTest(); else SoundKeyService.StartTest(); }
     private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), HistoryWords.AddedSoundboard); }
+
+    private void CaptureSoundNames()
+    {
+        _knownSoundNames.Clear();
+        foreach (var sound in State.Soundboards.SelectMany(board => board.Sounds))
+            _knownSoundNames[sound.Id] = (sound.MediaId, sound.Name);
+    }
+
+    private async void OnStudioNameChanged(object? sender, EventArgs e)
+    {
+        var changes = new List<(string MediaId, string Name)>();
+        foreach (var sound in State.Soundboards.SelectMany(board => board.Sounds))
+        {
+            if (_knownSoundNames.TryGetValue(sound.Id, out var known)
+                && known.Name != sound.Name
+                && known.MediaId == sound.MediaId
+                && !string.IsNullOrWhiteSpace(sound.MediaId))
+                changes.Add((sound.MediaId, sound.Name));
+        }
+        CaptureSoundNames();
+        foreach (var change in changes)
+            await ReconcileCloudNameAsync(change.MediaId, change.Name);
+    }
     private void SelectBoard(string id) { _selectedBoardId = id; EndDrag(); }
     private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); SelectBoard(b.Id); }, HistoryWords.AddedSoundboard);
     private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, HistoryWords.RenamedSoundboard, $"board-name:{id}");
@@ -347,8 +373,21 @@
         var renamed = _sounds.Find(id);
         if (renamed is not null && renamed.Name != sound.Name)
         {
-            var problem = await CloudSync.RenameSoundAsync(renamed.MediaId, renamed.Name);
+            await ReconcileCloudNameAsync(renamed.MediaId, renamed.Name);
+        }
+    }
+
+    private async Task ReconcileCloudNameAsync(string? mediaId, string name)
+    {
+        if (string.IsNullOrWhiteSpace(mediaId)) return;
+        try
+        {
+            var problem = await CloudSync.RenameSoundAsync(mediaId, name);
             if (problem is not null) Toasts.ShowInfo(problem);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Toasts.ShowInfo("The sound was renamed here. Its cloud name will be tried again the next time you send files.");
         }
     }
     private void StartSoundDrag(string id) { _draggedSoundId = id; _draggedGroupId = null; }

@@ -53,8 +53,8 @@
 
         <!-- A sound: its colour, emoji, name and key. Tag "playing" lights it up for a moment after a click. -->
         <Style x:Key="SoundButton" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="IsTabStop" Value="True" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="#FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
@@ -160,6 +160,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="RecordButton" Grid.Column="1" Style="{StaticResource ToolButton}" Margin="0,0,4,0"
@@ -169,13 +170,17 @@
                         <TextBlock x:Name="RecordText" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="StopAllButton" Grid.Column="2" Style="{StaticResource ToolButton}" Click="OnStopAllClick">
+                <Button x:Name="VideoRecordButton" Grid.Column="2" Style="{StaticResource ToolButton}" Margin="0,0,4,0"
+                        ToolTip="Start or stop video recording" Click="OnVideoRecordClick">
+                    <TextBlock x:Name="VideoRecordText" VerticalAlignment="Center" />
+                </Button>
+                <Button x:Name="StopAllButton" Grid.Column="3" Style="{StaticResource ToolButton}" Click="OnStopAllClick">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE71A;" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <TextBlock x:Name="StopAllText" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="CloseButton" Grid.Column="3" Style="{StaticResource ToolButton}" Padding="7,3" Margin="4,0,0,0" Click="OnCloseClick">
+                <Button x:Name="CloseButton" Grid.Column="4" Style="{StaticResource ToolButton}" Padding="7,3" Margin="4,0,0,0" Click="OnCloseClick">
                     <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE711;" FontSize="11" VerticalAlignment="Center" />
                 </Button>
             </Grid>

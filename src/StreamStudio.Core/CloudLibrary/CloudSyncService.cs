@@ -129,21 +129,28 @@ public sealed class CloudSyncService(
     {
         var path = media.GetPath(mediaId);
         if (path is null) return null;
-        var group = SoundGroup(path);
-        var sound = group.Sound;
-        var key = group.CanonicalPath ?? path;
-        if (sound is not null) journal.RememberSound(key, sound.Id);
-        var alias = group.Shared && sound!.Name != name;
-        if (sound is not null) name = sound.Name;
         lock (_gate)
         {
-            _renames[key] = (name, sound?.Name);
-            journal.SetRequestedName(key, name, sound?.Name);
+            _renames[path] = (name, null);
+            journal.SetRequestedName(path, name, null);
         }
 
         var result = RenameDeferred;
+        SoundGroupInfo? group = null;
+        var alias = false;
         var ran = await RunAsync(pausesWhenLive: true, async token =>
         {
+            group = SoundGroup(path);
+            var sound = group.Sound;
+            var key = group.CanonicalPath ?? path;
+            if (sound is not null) journal.RememberSound(key, sound.Id);
+            alias = group.Shared && sound is not null && sound.Name != name;
+            if (sound is not null) name = sound.Name;
+            lock (_gate)
+            {
+                _renames[key] = (name, sound?.Name);
+                journal.SetRequestedName(key, name, sound?.Name);
+            }
             if (SentSoundEntry(group) is null)
             {
                 result = null;
@@ -153,8 +160,9 @@ public sealed class CloudSyncService(
             return result;
         }, cancellationToken);
         if (!ran) return RenameDeferred;
+        if (group is null) return activity.Busy != StudioBusy.Nothing ? Status.Message ?? RenameDeferred : RenameDeferred;
         if (result is null) return alias ? SharedName : null;
-        if (SentSoundEntry(group) is null) return null;
+        if (group is null || SentSoundEntry(group) is null) return null;
         return activity.Busy != StudioBusy.Nothing ? Status.Message ?? RenameDeferred : RenameDeferred;
     }
 
@@ -449,6 +457,10 @@ public sealed class CloudSyncService(
             ? canonical
             : group.Paths.Select(journal.Find).FirstOrDefault(e => e is { State: CloudSyncState.Sent, AssetId: not null });
 
+    private bool HasInProgressSoundEntry(SoundGroupInfo group) =>
+        (group.CanonicalPath is { } canonical ? journal.Find(canonical) : null) is { State: CloudSyncState.Sending, AssetId: not null }
+        || group.Paths.Select(journal.Find).Any(e => e is { State: CloudSyncState.Sending, AssetId: not null });
+
     private string? DesiredName(string path, SoundItem? sound)
     {
         if (sound is not null) path = media.GetPath(sound.MediaId) ?? path;
@@ -471,9 +483,16 @@ public sealed class CloudSyncService(
 
     private static CloudUploadCandidate Named(CloudUploadCandidate candidate, string? name)
     {
-        return !string.IsNullOrWhiteSpace(name)
-            ? candidate with { Name = CloudFileFormats.NameFor(name, candidate.MimeType) }
-            : candidate;
+        if (string.IsNullOrWhiteSpace(name)) return candidate;
+        var displayName = name.Trim();
+        var extension = Path.GetExtension(displayName).ToLowerInvariant();
+        if (extension is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp"
+            && !CloudFileFormats.NameMatches(displayName, candidate.MimeType))
+        {
+            var outputExtension = CloudFileFormats.ExtensionFor(candidate.MimeType);
+            if (outputExtension is not null) displayName += outputExtension;
+        }
+        return candidate with { Name = CloudFileFormats.NameFor(displayName, candidate.MimeType) };
     }
 
     private async Task<string?> RenameCoreAsync(string path, CancellationToken cancellationToken)
@@ -521,6 +540,11 @@ public sealed class CloudSyncService(
         catch (CloudLibraryException ex)
         {
             logger.LogInformation("A sound's cloud name couldn't be updated: {Kind}", ex.Kind);
+            return RenameDeferred;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogInformation(ex, "A sound's cloud name couldn't be updated because the file could not be read");
             return RenameDeferred;
         }
         finally

@@ -72,7 +72,8 @@
             _savedStart = savedStart;
             _savedEnd = savedEnd;
             _start = Math.Min(savedStart, _duration);
-            _end = savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            _end = savedEnd is { } end ? Math.Clamp(end, Math.Min(_start + Minimum, _duration), _duration) : _duration;
+            _end = Math.Clamp(_end, 0, _duration);
             if (_previewing) await Stop();
             await Draw();
         }
@@ -87,7 +88,8 @@
             if (string.IsNullOrWhiteSpace(_media)) { _error = "This sound has no file. Replace it to edit it."; return; }
             _duration = await JS.InvokeAsync<double>("StreamStudioSound.loadEditor", MediaUrls.PreviewBaseUrl + Uri.EscapeDataString(_media), _canvas);
             _start = Math.Min(_savedStart, _duration);
-            _end = _savedEnd is { } end ? Math.Clamp(end, _start + Minimum, _duration) : _duration;
+            _end = _savedEnd is { } end ? Math.Clamp(end, Math.Min(_start + Minimum, _duration), _duration) : _duration;
+            _end = Math.Clamp(_end, 0, _duration);
             await Draw();
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException)
@@ -116,7 +118,7 @@
     {
         if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            _start = Math.Clamp(value, 0, _end - Minimum);
+            _start = Math.Clamp(value, 0, Math.Min(_end - Minimum, _duration));
             await Stop();
             await Draw();
         }
@@ -126,7 +128,7 @@
     {
         if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            _end = Math.Clamp(value, _start + Minimum, _duration);
+            _end = Math.Clamp(value, Math.Min(_start + Minimum, _duration), _duration);
             await Stop();
             await Draw();
         }

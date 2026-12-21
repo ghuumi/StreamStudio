@@ -24,6 +24,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private readonly ISoundKeys _keys;
     private readonly ISoundRecorder _recorder;
     private readonly IMediaLibrary _media;
+    private readonly IOfflineRecording? _recording;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -39,7 +40,8 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         ISoundRecorder recorder,
         IMediaLibrary media,
         TimeProvider time,
-        ILogger logger)
+        ILogger logger,
+        IOfflineRecording? recording = null)
     {
         ArgumentNullException.ThrowIfNull(studio);
         ArgumentNullException.ThrowIfNull(events);
@@ -55,6 +57,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         _keys = keys;
         _recorder = recorder;
         _media = media;
+        _recording = recording;
         _time = time;
         _logger = logger;
         _boardId = settings.Current.SoundboardWindow.BoardId;
@@ -62,6 +65,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         studio.Changed += OnStudioChanged;
         keys.Changed += OnKeysChanged;
         recorder.Changed += OnRecordingChanged;
+        if (recording is not null) recording.Changed += OnRecordingChanged;
     }
 
     public SoundboardWindowView View { get { lock (_gate) return _view; } }
@@ -81,6 +85,10 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     }
 
     public void StopAll() => _events.StopAllSounds();
+
+    public OfflineRecordingStatus VideoRecordingStatus => _recording?.Status ?? new OfflineRecordingStatus();
+
+    public Task ToggleVideoRecordingAsync() => _recording?.ToggleAsync() ?? Task.CompletedTask;
 
     public bool SoundRecorderOpen => _recorder.IsOpen;
 
@@ -244,6 +252,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         _studio.Changed -= OnStudioChanged;
         _keys.Changed -= OnKeysChanged;
         _recorder.Changed -= OnRecordingChanged;
+        if (_recording is not null) _recording.Changed -= OnRecordingChanged;
         lock (_gate) _disposed = true;
     }
 

@@ -119,15 +119,15 @@
 
                 <div class="form-grid">
                     <label>Sound
-                        <select class="ss-input" value="@(rule.SoundMediaId ?? string.Empty)" @onchange="e => PickSound(kind, e)">
+                        <select class="ss-input" value="@SelectedAlertSoundValue(rule)" @onchange="e => PickSound(kind, e)">
                             <option value="">No sound</option>
-                            @if (rule.SoundMediaId is { } chosen && !Sounds.Any(s => s.MediaId == chosen))
+                            @if (rule.SoundMediaId is { } chosen && !Sounds.Any(s => s.MediaId == chosen || s.Id == rule.SoundId))
                             {
                                 <option value="@chosen">@(rule.SoundName ?? "Your sound")</option>
                             }
                             @foreach (var sound in Sounds)
                             {
-                                <option value="@sound.MediaId">@SoundLabel(sound)</option>
+                                <option value="@sound.Id">@SoundLabel(sound)</option>
                             }
                         </select>
                     </label>
@@ -248,6 +248,11 @@
         if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
     }, description, field is null ? null : $"alert:{kind}:{field}");
 
+    private string SelectedAlertSoundValue(AlertRule rule) =>
+        rule.SoundId ?? (rule.SoundMediaId is { } media
+            ? Sounds.FirstOrDefault(s => s.MediaId == media)?.Id ?? media
+            : string.Empty);
+
     private void PickSound(AlertKind kind, ChangeEventArgs e)
     {
         var id = e.Value?.ToString();
@@ -257,12 +262,12 @@
             return;
         }
 
-        if (!MediaIds.IsValid(id)) return;
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == id);
+        var sound = Sounds.FirstOrDefault(s => s.Id == id) ?? (MediaIds.IsValid(id) ? Sounds.FirstOrDefault(s => s.MediaId == id) : null);
         UpdateRule(kind, r =>
         {
-            if (r.SoundMediaId == id && sound is null) return;
-            r.SoundMediaId = id;
+            var media = sound?.MediaId ?? id;
+            if (r.SoundMediaId == media && sound is null) return;
+            r.SoundMediaId = media;
             r.SoundId = sound?.Id;
             r.SoundTrim = sound?.Trim;
             r.SoundName = sound?.Name ?? r.SoundName;

@@ -102,9 +102,9 @@
                             <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithOpacity(timer.Style.Background, e.Value))" /></label>
                             <label class="ss-check"><input type="checkbox" checked="@WidgetStyle.IsNone(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithNone(e.Value, 0.55))" /> No background</label>
                             <label>End sound
-                                <select class="ss-input" value="@timer.EndSoundMediaId" @onchange="e => PickSound(timer.Id, e)">
+                                <select class="ss-input" value="@SelectedTimerSoundValue(timer)" @onchange="e => PickSound(timer.Id, e)">
                                     <option value="">No sound</option>
-                                    @foreach (var sound in Sounds) { <option value="@sound.MediaId">@sound.Name</option> }
+                                    @foreach (var sound in Sounds) { <option value="@sound.Id">@sound.Name</option> }
                                 </select>
                             </label>
                         </div>
@@ -183,10 +183,16 @@
         if (sound is not null) StudioEvents.PreviewSound(sound.Id); else _pageProblem = string.IsNullOrWhiteSpace(mediaId) ? "Choose a sound first." : "Imported timer sounds play on stream when the timer ends.";
     }
 
+    private string SelectedTimerSoundValue(TimerItem timer) =>
+        timer.EndSoundId ?? (timer.EndSoundMediaId is { } media
+            ? Sounds.FirstOrDefault(s => s.MediaId == media)?.Id ?? media
+            : string.Empty);
+
     private void PickSound(string id, ChangeEventArgs e)
     {
-        var media = FormValues.EmptyToNull(e.Value);
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == media);
+        var selection = FormValues.EmptyToNull(e.Value);
+        var sound = selection is null ? null : Sounds.FirstOrDefault(s => s.Id == selection) ?? (MediaIds.IsValid(selection) ? Sounds.FirstOrDefault(s => s.MediaId == selection) : null);
+        var media = sound?.MediaId ?? selection;
         _timers.Update(id, t => { t.EndSoundMediaId = media; t.EndSoundId = sound?.Id; t.EndSoundTrim = sound?.Trim; });
     }
 

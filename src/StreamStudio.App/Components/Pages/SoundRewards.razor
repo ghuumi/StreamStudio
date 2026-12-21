@@ -116,7 +116,7 @@
                         <label>Cooldown in seconds (0 for none) <input class="ss-input" type="number" min="0" @bind="_cooldown" /></label>
                         <label>Volume <input type="range" min="0" max="1" step="0.05" @bind="_volume" /> @Math.Round(_volume * 100)%</label>
                         <label>Sound
-                            <select class="ss-input" value="@_soundMediaId" @onchange="PickSound">
+                            <select class="ss-input" value="@SelectedRewardSoundValue" @onchange="PickSound">
                                 <option value="">Choose a sound</option>
                                 @if (!string.IsNullOrEmpty(_soundMediaId) && !Sounds.Any(s => s.MediaId == _soundMediaId))
                                 {
@@ -124,7 +124,7 @@
                                 }
                                 @foreach (var sound in Sounds)
                                 {
-                                    <option value="@sound.MediaId">@sound.Name</option>
+                                    <option value="@sound.Id">@sound.Name</option>
                                 }
                             </select>
                         </label>
@@ -241,10 +241,16 @@
         }, HistoryWords.ChangedStickersRewardShows);
     }
 
+    private string SelectedRewardSoundValue =>
+        _soundId ?? (string.IsNullOrEmpty(_soundMediaId)
+            ? string.Empty
+            : Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId)?.Id ?? _soundMediaId);
+
     private void PickSound(ChangeEventArgs e)
     {
-        _soundMediaId = FormValues.Text(e.Value);
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId);
+        var selection = FormValues.Text(e.Value);
+        var sound = Sounds.FirstOrDefault(s => s.Id == selection) ?? (MediaIds.IsValid(selection) ? Sounds.FirstOrDefault(s => s.MediaId == selection) : null);
+        _soundMediaId = sound?.MediaId ?? selection;
         _soundId = sound?.Id;
         _soundTrim = sound?.Trim;
         _soundName = sound?.Name;
@@ -268,7 +274,7 @@
         _busy = true;
         try
         {
-            var soundName = Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId)?.Name ?? _soundName;
+            var soundName = (_soundId is { } soundId ? Sounds.FirstOrDefault(s => s.Id == soundId) : Sounds.FirstOrDefault(s => s.MediaId == _soundMediaId))?.Name ?? _soundName;
             var result = _editId is null
                 ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim)
                 : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim);

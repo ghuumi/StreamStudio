@@ -117,6 +117,19 @@ public sealed class LibraryServiceTests
     }
 
     [Fact]
+    public async Task Starting_the_same_deduplicated_reel_keeps_its_original_name()
+    {
+        var request = Request() with { Kind = CloudAssetKind.Video, Role = CloudAssetRole.Reel, MimeType = "video/mp4", Name = "Clip.mp4" };
+        var first = await Service().StartAsync(request, CancellationToken.None);
+        _store.Lengths[$"assets/{first.Asset.AssetId}/v2.mp4"] = request.Bytes;
+        await Service().CompleteAsync(first.Asset.AssetId, CancellationToken.None);
+
+        var second = await Service().StartAsync(request with { Name = "Different.mp4" }, CancellationToken.None);
+
+        Assert.Equal("Clip.mp4", second.Asset.Name);
+    }
+
+    [Fact]
     public async Task Start_rejects_unsupported_formats_and_mismatched_roles()
     {
         var service = Service();

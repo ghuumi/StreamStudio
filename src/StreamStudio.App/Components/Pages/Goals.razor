@@ -107,11 +107,11 @@
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => _goals.Update(goal.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
                             <label>Celebration sound
-                                <select class="ss-input" value="@goal.CelebrationSoundMediaId" @onchange="e => PickSound(goal.Id, e)">
+                                <select class="ss-input" value="@SelectedGoalSoundValue(goal)" @onchange="e => PickSound(goal.Id, e)">
                                     <option value="">No sound</option>
                                     @foreach (var sound in Sounds)
                                     {
-                                        <option value="@sound.MediaId">@sound.Name</option>
+                                        <option value="@sound.Id">@sound.Name</option>
                                     }
                                 </select>
                             </label>
@@ -170,10 +170,16 @@
         Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), HistoryWords.Reset(old.Title));
     }
 
+    private string SelectedGoalSoundValue(GoalItem goal) =>
+        goal.CelebrationSoundId ?? (goal.CelebrationSoundMediaId is { } media
+            ? Sounds.FirstOrDefault(s => s.MediaId == media)?.Id ?? media
+            : string.Empty);
+
     private void PickSound(string id, ChangeEventArgs e)
     {
-        var media = FormValues.EmptyToNull(e.Value);
-        var sound = Sounds.FirstOrDefault(s => s.MediaId == media);
+        var selection = FormValues.EmptyToNull(e.Value);
+        var sound = selection is null ? null : Sounds.FirstOrDefault(s => s.Id == selection) ?? (MediaIds.IsValid(selection) ? Sounds.FirstOrDefault(s => s.MediaId == selection) : null);
+        var media = sound?.MediaId ?? selection;
         _goals.Update(id, g => { g.CelebrationSoundMediaId = media; g.CelebrationSoundId = sound?.Id; g.CelebrationSoundTrim = sound?.Trim; });
     }
 

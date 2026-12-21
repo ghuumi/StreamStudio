@@ -81,6 +81,20 @@ public sealed class CloudSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Display_names_that_end_in_a_media_extension_keep_the_display_extension()
+    {
+        var id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.wav";
+        _rig.Write(_rig.Paths.MediaDir, id, CloudSampleFiles.Wav());
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds.Add(new SoundItem { Id = "sound", MediaId = id, Name = "Scene" }));
+        await _rig.Service.SendAsync(CancellationToken.None);
+
+        _rig.Studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Sounds[0].Rename("Scene.png"));
+        Assert.Null(await _rig.Service.RenameSoundAsync(id, "Scene.png"));
+
+        Assert.Equal("Scene.png.mp3", Assert.Single(_rig.Api.Assets).Name);
+    }
+
+    [Fact]
     public async Task Shared_media_uses_one_canonical_name_and_alias_renames_do_not_overwrite_it()
     {
         var id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3";

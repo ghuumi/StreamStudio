@@ -114,6 +114,9 @@ public static class WavFile
 
     /// <summary>Writes the frames of <paramref name="stereo"/> from <paramref name="startFrame"/> up to, not including, <paramref name="endFrame"/>.</summary>
     public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame)
+        => Write(output, stereo, startFrame, endFrame, null);
+
+    public static void Write(Stream output, ReadOnlySpan<float> stereo, int startFrame, int endFrame, float? gainOverride)
     {
         ArgumentNullException.ThrowIfNull(output);
         var frames = stereo.Length / 2;
@@ -121,8 +124,7 @@ public static class WavFile
         endFrame = Math.Clamp(endFrame, startFrame, frames);
         var count = endFrame - startFrame;
         var selection = stereo[(startFrame * 2)..(endFrame * 2)];
-        var peak = Waveform.Peak(selection);
-        var gain = peak > Ceiling ? Ceiling / peak : 1f;
+        var gain = gainOverride ?? (Waveform.Peak(selection) is var peak && peak > Ceiling ? Ceiling / peak : 1f);
         var fade = Math.Min(FadeFrames, count / 2);
 
         Span<byte> header = stackalloc byte[HeaderBytes];
