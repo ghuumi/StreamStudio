@@ -129,6 +129,8 @@ public sealed class CloudSyncService(
     {
         var path = media.GetPath(mediaId);
         if (path is null) return null;
+        if (journal.Find(path) is not { State: CloudSyncState.Sent or CloudSyncState.Sending, AssetId: not null })
+            return null;
         lock (_gate)
         {
             _renames[path] = (name, null);
@@ -522,6 +524,7 @@ public sealed class CloudSyncService(
                 upload = candidate with { Path = converted, Bytes = new FileInfo(converted).Length };
             }
             Update(s => s with { Current = upload.Name, Preparing = false, SentBytes = 0, TotalBytes = upload.Bytes });
+            journal.SetRenameAttempt(path, candidate.Name);
             var asset = await uploader.UploadAsync(upload, null, null, null, cancellationToken);
             var current = SoundGroup(path, asset.AssetId).Sound;
             if (current is not null) journal.RememberSound(path, current.Id);
@@ -573,6 +576,12 @@ public sealed class CloudSyncService(
             var sound = candidate.Role == CloudAssetRole.Sound ? SoundGroup(path).Sound : null;
             if (sound is not null) journal.RememberSound(path, sound.Id);
             if (candidate.Role == CloudAssetRole.Sound) candidate = Named(candidate, DesiredName(path, sound));
+            if (candidate.Role == CloudAssetRole.Sound
+                && journal.Find(path) is { RequestedName: { } requested, AttemptedName: { } attempted, RenameAttempts: >= 3, RenameAttemptedTicks: var attemptedTicks } pending
+                && requested == candidate.Name
+                && attempted == candidate.Name
+                && DateTimeOffset.UtcNow.UtcTicks - attemptedTicks < TimeSpan.FromMinutes(30).Ticks)
+                continue;
             if (journal.IsSettled(path, info.Length, info.LastWriteTimeUtc.Ticks, candidate.Role == CloudAssetRole.Sound && (sound is not null || journal.Find(path)?.RequestedName is not null) ? candidate.Name : null)) continue;
 
             string? converted = null;

@@ -33,6 +33,9 @@ public sealed record CloudSyncEntry
     /// <summary>A requested cloud name, and the studio name it was requested from, so a later studio edit takes precedence.</summary>
     public string? RequestedName { get; init; }
     public string? RequestedSoundName { get; init; }
+    public string? AttemptedName { get; init; }
+    public int RenameAttempts { get; init; }
+    public long RenameAttemptedTicks { get; init; }
 
     /// <summary>Why it stays here, in plain words.</summary>
     public string? Reason { get; init; }
@@ -195,7 +198,18 @@ public sealed class CloudSyncJournal
         {
             var key = Key(path);
             if (_files.GetValueOrDefault(key) is not { State: CloudSyncState.Sent or CloudSyncState.Sending, AssetId: not null } entry) return;
-            _files[key] = entry with { RequestedName = name, RequestedSoundName = soundName };
+            _files[key] = entry with { RequestedName = name, RequestedSoundName = soundName, AttemptedName = null, RenameAttempts = 0, RenameAttemptedTicks = 0 };
+            Save();
+        }
+    }
+
+    public void SetRenameAttempt(string path, string name)
+    {
+        lock (_gate)
+        {
+            var key = Key(path);
+            if (_files.GetValueOrDefault(key) is not { } entry) return;
+            _files[key] = entry with { AttemptedName = name, RenameAttempts = entry.RenameAttempts + 1, RenameAttemptedTicks = DateTimeOffset.UtcNow.UtcTicks };
             Save();
         }
     }
@@ -207,7 +221,7 @@ public sealed class CloudSyncJournal
             var key = Key(path);
             if (_files.GetValueOrDefault(key) is not { RequestedName: { } requested } entry
                 || requested != name || entry.RequestedSoundName != soundName) return;
-            _files[key] = entry with { RequestedName = null, RequestedSoundName = null };
+            _files[key] = entry with { RequestedName = null, RequestedSoundName = null, AttemptedName = null, RenameAttempts = 0, RenameAttemptedTicks = 0 };
             Save();
         }
     }
