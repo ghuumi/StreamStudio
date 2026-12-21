@@ -30,7 +30,7 @@
     </Actions>
 </PageHeader>
 
-<div class="tools-page soundboard-page @(_draggedSoundId is null ? null : "is-sound-dragging")">
+<div class="tools-page soundboard-page @(_draggedSoundId is null ? null : "is-sound-dragging") @(_draggedGroupId is null ? null : "is-group-dragging")">
     @if (_errors.Count > 0) { <div class="ss-problem" aria-live="polite"><span>⚠️</span><div>@foreach (var error in _errors) { <div>@error</div> }</div></div> }
 
     <section class="ss-card top-controls">
@@ -69,35 +69,15 @@
         @if (SelectedBoard is { } board)
         {
             <section class="ss-card" data-item-id="@board.Id" tabindex="0">
-                <div class="ss-row"><ItemMenu Name="@board.Name" CanDuplicate="false" CanDelete="@(State.Soundboards.Count > 1)" CanMoveUp="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, 1)" OnCommand="@(c => BoardCommand(board.Id, c))" /><label>Board name <input class="ss-input" data-item-rename value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => AddGroup(board.Id)">+ New group</FluentButton><DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" Recordable="true" Class="ss-dropzone-fit" OnFiles="ImportSoundsAsync" OnRecording="ImportRecordingAsync" /></div>
+                <div class="ss-row"><ItemMenu Name="@board.Name" CanDuplicate="false" CanDelete="@(State.Soundboards.Count > 1)" CanMoveUp="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, 1)" OnCommand="@(c => BoardCommand(board.Id, c))" /><label>Board name <input class="ss-input" data-item-rename value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => OpenGroupDialog(board.Id)">+ New group</FluentButton><DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" Recordable="true" Class="ss-dropzone-fit" RecordingGroups="@(() => new SoundboardGroupPicker(Studio, board.Id))" OnRecorded="@(sound => ImportRecordedAsync(board.Id, sound))" OnFiles="@(paths => ImportSoundsAsync(board.Id, paths))" /></div>
             </section>
-            @foreach (var group in board.Groups)
-            {
-                var groupSounds = board.Sounds.Where(s => s.GroupId == group.Id).ToList();
-                <section class="sound-group sound-drop-target" @key="group.Id" data-item-id="@group.Id" tabindex="0"
-                         aria-label="@($"Sound group {group.Name}")"
-                         @ondragover:preventDefault="true"
-                         @ondrop="() => DropDraggedSound(board.Id, group.Id)">
-                    <details>
-                        <summary style="--group-color:@SoundboardWindowPresenter.Color(group.Color)">
-                            <strong>@group.Name</strong><span>@groupSounds.Count @(groupSounds.Count == 1 ? "sound" : "sounds")</span>
-                            @if (_draggedSoundId is not null) { <span class="group-drop-hint">Drop here</span> }
-                        </summary>
-                        <div class="group-content">
-                            @if (groupSounds.Count == 0) { <p class="ss-muted">Drop a sound here, or edit a sound and choose this group.</p> }
-                            else { @SoundTiles(board.Id, groupSounds, group.Color, group.Id) }
-                        </div>
-                    </details>
-                    <ItemMenu Name="@group.Name" CanRename="false" CanDuplicate="false" CanMoveUp="@ListMoves.CanMove(board.Groups, g => g.Id == group.Id, -1)" CanMoveDown="@ListMoves.CanMove(board.Groups, g => g.Id == group.Id, 1)" OnCommand="@(c => GroupCommand(board.Id, group.Id, c))" />
-                    <button type="button" class="group-edit" @onclick="() => EditGroup(group.Id)" aria-label="@($"Edit group {group.Name}")">Edit group</button>
-                </section>
-            }
+            @GroupList(board, null)
             @if (board.Sounds.Any(s => s.GroupId is null) || board.Groups.Count > 0)
             {
                 <section class="unassigned-group sound-drop-target"
                          aria-label="Unassigned sounds"
                          @ondragover:preventDefault="true"
-                         @ondrop="() => DropDraggedSound(board.Id, null)">
+                         @ondrop="() => DropInUnassigned(board.Id)">
                     @if (board.Groups.Count > 0)
                     {
                         <div class="unassigned-heading">
@@ -114,7 +94,7 @@
             }
             @if (board.Sounds.Count > 0)
             {
-                <p class="ss-muted sound-hint">Click a sound to play it. Drag it onto a group to move it, or onto another sound to put it before that sound. Use ✏️ Edit (or right-click) to trim it or adjust its volume. In the pop-out, right-click a sound to edit it.</p>
+                <p class="ss-muted sound-hint">Click a sound to play it. Drag sounds or groups to reorder them. Drop a sound on a group to move it, or onto another sound to put it before that sound. Use ✏️ Edit (or right-click) to trim it or adjust its volume. In the pop-out, right-click a sound to edit it.</p>
             }
         }
     </div>
@@ -123,9 +103,12 @@
     {
         <section class="ss-card editor-card" id="group-editor" aria-label="Edit group">
             <div class="ss-row"><h2 class="ss-card-title">Edit group</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _editingGroupId = null">Close</FluentButton></div>
-            <label>Group name <input class="ss-input" value="@editingGroup.Name" @onchange="e => RenameGroup(groupBoard.Id, editingGroup.Id, e.Value?.ToString())" /></label>
+            <label>Group name <input class="ss-input" maxlength="@SoundboardGroups.MaxNameLength" value="@(_groupNameProblem is null ? editingGroup.Name : _groupNameDraft)" @onchange="e => RenameGroup(groupBoard.Id, editingGroup.Id, e.Value?.ToString())" aria-invalid="@(_groupNameProblem is null ? "false" : "true")" /></label>
+            @if (_groupNameProblem is { } groupProblem) { <p class="ss-problem" role="alert">@groupProblem</p> }
             <label>Group colour <input type="color" value="@SoundboardWindowPresenter.Color(editingGroup.Color)" @onchange="e => UpdateGroup(groupBoard.Id, editingGroup.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
-            <div><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteGroup(groupBoard.Id, editingGroup.Id)">Delete group</FluentButton> <span class="ss-muted">Sounds in this group will become unassigned.</span></div>
+            <label>Parent group <select class="ss-input" value="@(editingGroup.ParentId ?? "")" @onchange="e => ChangeGroupParent(groupBoard.Id, editingGroup.Id, e.Value?.ToString())"><option value="">Top level</option>@foreach (var choice in SoundboardGroups.Choices(groupBoard, editingGroup.Id)) { <option value="@choice.Id">@choice.Name</option> }</select></label>
+            <div class="ss-row"><FluentButton Appearance="Appearance.Outline" OnClick="() => OpenGroupDialog(groupBoard.Id, editingGroup.Id)">+ New subgroup</FluentButton></div>
+            <div><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteGroup(groupBoard.Id, editingGroup.Id)">Delete group</FluentButton> <span class="ss-muted">Its sounds become unassigned. Its subgroups stay in the parent group.</span></div>
         </section>
     }
 
@@ -134,8 +117,8 @@
         <section class="ss-card editor-card" id="sound-editor" aria-label="Edit sound">
             <div class="ss-row"><h2 class="ss-card-title">Edit @(string.IsNullOrWhiteSpace(editing.Name) ? "sound" : editing.Name)</h2><FluentButton Appearance="Appearance.Outline" OnClick="() => _sounds.SelectedId = null">Close</FluentButton></div>
             <label>Name <input class="ss-input" maxlength="60" value="@editing.Name" @onchange="e => RenameSound(editing.Id, e.Value?.ToString())" /></label>
-            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange='e => _sounds.Update(editing.Id, s => s.Emoji = e.Value?.ToString(), HistoryWords.ChangedSoundEmoji, "emoji")'>@foreach (var emoji in Emojis) { <option value="@emoji">@emoji</option> }</select></label>
-            <label>Group <select class="ss-input" value="@(editing.GroupId ?? "")" @onchange='e => _sounds.Update(editing.Id, s => s.GroupId = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString(), HistoryWords.MovedSoundToAnotherGroup)'><option value="">Unassigned</option>@foreach (var group in State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)).Groups) { <option value="@group.Id">@group.Name</option> }</select></label>
+            <label>Emoji <select class="ss-input" value="@editing.Emoji" @onchange='e => _sounds.Update(editing.Id, s => s.Emoji = e.Value?.ToString(), HistoryWords.ChangedSoundEmoji, "emoji")'>@foreach (var emoji in SoundboardSounds.Emojis) { <option value="@emoji">@emoji</option> }</select></label>
+            <label>Group <select class="ss-input" @key="_groupDialogOpen" value="@(editing.GroupId ?? "")" @onchange="e => ChangeSoundGroup(editing.Id, e.Value?.ToString())"><option value="">Unassigned</option>@foreach (var choice in SoundboardGroups.Choices(State.Soundboards.First(b => b.Sounds.Any(s => s.Id == editing.Id)))) { <option value="@choice.Id">@choice.Name</option> }<option value="@SoundboardGroups.NewGroupId">New group</option></select></label>
             @if (editing.GroupId is null) { <label>Colour <input type="color" value="@SoundboardWindowPresenter.Color(editing.Color)" @onchange='e => _sounds.Update(editing.Id, s => s.Color = FormValues.Text(e.Value, s.Color), HistoryWords.ChangedSoundColour, "color")' /></label> }
             else { <span class="ss-muted">This sound uses its group's colour.</span> }
             <label>Volume <input type="range" min="0" max="2" step="0.05" value="@editing.Volume" @oninput='e => _sounds.Update(editing.Id, s => s.Volume = Math.Clamp(FormValues.Number(e.Value, s.Volume), 0, 2), HistoryWords.ChangedSoundVolume, "volume")' /> @Math.Round(editing.Volume * 100)%</label>
@@ -149,17 +132,25 @@
     }
 </div>
 
+<NameDialog Open="@_groupDialogOpen" Title="@(_groupDialogParentId is null ? "New group" : "New subgroup")" Intro="@GroupDialogIntro" Label="Group name" ConfirmText="Create group" MaxLength="@SoundboardGroups.MaxNameLength" Validate="ValidateNewGroup" Submit="CreateNamedGroup" OnClose="CloseGroupDialog" />
+
 @code {
-    private static readonly string[] Emojis = ["🔊", "🎵", "🎉", "👏", "😂", "😱", "🔥", "✨", "💅", "👀", "💖", "🚨", "🥁", "🎺", "📣", "💥", "🐱", "🐶", "👑", "🪩", "🍾", "💸", "🫶", "⭐"];
-    private static readonly string[] Palette = ["#7C3AED", "#DB2777", "#2563EB", "#059669", "#EA580C", "#DC2626", "#0891B2", "#9333EA"];
     private readonly List<string> _errors = [];
+    private readonly HashSet<string> _openGroups = new(StringComparer.Ordinal);
     private string? _selectedBoardId;
     private string? _requestedSound;
     private string? _requestedOpen;
     private StudioItemList<SoundItem> _sounds = default!;
     private string? _editingGroupId;
+    private string? _groupNameDraft;
+    private string? _groupNameProblem;
     private string? _playing;
     private string? _draggedSoundId;
+    private string? _draggedGroupId;
+    private bool _groupDialogOpen;
+    private string? _groupDialogBoardId;
+    private string? _groupDialogParentId;
+    private string? _groupDialogSoundId;
     private bool _revealEditor;
     private bool _revealGroupEditor;
     private System.Threading.Timer? _countdown;
@@ -168,6 +159,44 @@
     private string SelectedBoardTab { get => SelectedBoardId is { } id ? BoardTabId(id) : string.Empty; set => _selectedBoardId = BoardIdFromTab(value); }
     private SoundboardModel? SelectedBoard => State.Soundboards.FirstOrDefault(b => b.Id == SelectedBoardId);
     private SoundItem? EditingSound => _sounds.SelectedItem;
+    private string? GroupDialogIntro => _groupDialogParentId is { } parent && State.Soundboards.FirstOrDefault(b => b.Id == _groupDialogBoardId)?.Groups.FirstOrDefault(g => g.Id == parent) is { } group ? $"In {group.Name}" : null;
+
+    private RenderFragment GroupList(SoundboardModel board, string? parentId) => @<div class="sound-group-list">
+        @foreach (var group in SoundboardGroups.Children(board, parentId))
+        {
+            var groupSounds = board.Sounds.Where(s => s.GroupId == group.Id).ToList();
+            var open = _openGroups.Contains(group.Id);
+            <section class="sound-group sound-drop-target @(_draggedGroupId == group.Id ? "is-dragged" : null)" @key="group.Id" data-item-id="@group.Id" tabindex="0"
+                     aria-label="@($"Sound group {group.Name}")"
+                     @ondragover:preventDefault="true"
+                     @ondrop:stopPropagation="true"
+                     @ondrop="() => DropInsideGroup(board.Id, group.Id)">
+                <details open="@open">
+                    <summary style="--group-color:@SoundboardWindowPresenter.Color(group.Color)" draggable="true" title="Drag to move this group"
+                             @onclick:preventDefault="true" @onclick="() => ToggleGroup(group.Id)"
+                             @ondragstart="() => StartGroupDrag(group.Id)" @ondragend="EndDrag"
+                             @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropOnGroup(board.Id, group)">
+                        <span class="group-drag-handle" aria-hidden="true">⠿</span><strong>@group.Name</strong><span>@groupSounds.Count @(groupSounds.Count == 1 ? "sound" : "sounds")</span>
+                        @if (_draggedSoundId is not null) { <span class="group-drop-hint">Drop here</span> }
+                    </summary>
+                    <div class="group-content" @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropInsideGroup(board.Id, group.Id)">
+                        @if (groupSounds.Count > 0) { @SoundTiles(board.Id, groupSounds, group.Color, group.Id) }
+                        @GroupList(board, group.Id)
+                        @if (groupSounds.Count == 0 && !board.Groups.Any(g => g.ParentId == group.Id)) { <p class="ss-muted">Drop a sound here, or add a subgroup.</p> }
+                    </div>
+                </details>
+                <div class="group-actions">
+                    <ItemMenu Name="@group.Name" CanRename="false" CanDuplicate="false" CanMoveUp="@SoundboardGroups.CanMoveBy(board, group.Id, -1)" CanMoveDown="@SoundboardGroups.CanMoveBy(board, group.Id, 1)" OnCommand="@(c => GroupCommand(board.Id, group.Id, c))" />
+                    <button type="button" class="group-edit" @onclick="() => OpenGroupDialog(board.Id, group.Id)" aria-label="@($"New subgroup in {group.Name}")">+ Subgroup</button>
+                    <button type="button" class="group-edit" @onclick="() => EditGroup(group.Id)" aria-label="@($"Edit group {group.Name}")">Edit group</button>
+                </div>
+            </section>
+        }
+        @if (_draggedGroupId is { } dragged && SoundboardGroups.CanMove(board, dragged, parentId))
+        {
+            <div class="group-order-end" @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropDraggedGroup(board.Id, parentId)">@(parentId is null ? "Drop here to move to the end" : "Drop here to move into this group")</div>
+        }
+    </div>;
 
     [SupplyParameterFromQuery(Name = "sound")] public string? RequestedSound { get; set; }
     [SupplyParameterFromQuery(Name = "open")] public string? RequestedOpen { get; set; }
@@ -179,7 +208,7 @@
             <div class="sound-tile-wrap @(_draggedSoundId == sound.Id ? "is-dragged" : null)" @key="sound.Id" data-item-id="@sound.Id" tabindex="0"
                  draggable="true" title="Drag to move this sound"
                  @ondragstart="() => StartSoundDrag(sound.Id)"
-                 @ondragend="EndSoundDrag"
+                 @ondragend="EndDrag"
                  @ondragover:preventDefault="true"
                  @ondrop:stopPropagation="true"
                  @ondrop="() => DropDraggedSound(boardId, groupId, sound.Id)">
@@ -187,6 +216,7 @@
                     <span class="sound-emoji">@(string.IsNullOrWhiteSpace(sound.Emoji) ? "🔊" : sound.Emoji)</span>
                     <strong>@sound.Name</strong><span class="ss-kbd">@HotkeyText(sound.Hotkey)</span>
                 </button>
+                <span class="sound-drag-handle" aria-hidden="true">⠿</span>
                 <ItemMenu Name="@sound.Name" CanRename="false" CanMoveUp="@_sounds.CanMove(sound.Id, -1)" CanMoveDown="@_sounds.CanMove(sound.Id, 1)" OnCommand="@(c => _sounds.Command(sound.Id, c))" />
                 <button type="button" class="sound-edit @(_sounds.IsSelected(sound.Id) ? "is-editing" : null)" aria-label="@($"Edit {sound.Name}")" title="Edit sound" @onclick="() => EditSound(sound.Id)">✏️ Edit</button>
             </div>
@@ -227,19 +257,78 @@
     private void TogglePopOut() => PopOut.Toggle();
     private void ToggleTest() { if (SoundKeyService.State.Testing) SoundKeyService.StopTest(); else SoundKeyService.StartTest(); }
     private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), HistoryWords.AddedSoundboard); }
-    private void SelectBoard(string id) => _selectedBoardId = id;
-    private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); _selectedBoardId = b.Id; }, HistoryWords.AddedSoundboard);
+    private void SelectBoard(string id) { _selectedBoardId = id; EndDrag(); }
+    private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); SelectBoard(b.Id); }, HistoryWords.AddedSoundboard);
     private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, HistoryWords.RenamedSoundboard, $"board-name:{id}");
-    private void AddGroup(string boardId) => Studio.Update(StudioAreas.Soundboards, s => { var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return; var group = new SoundGroup { Color = Palette[board.Groups.Count % Palette.Length] }; board.Groups.Add(group); EditGroup(group.Id); }, HistoryWords.AddedGroup);
-    private void EditGroup(string id) { _editingGroupId = id; _revealGroupEditor = true; }
+    private void OpenGroupDialog(string boardId, string? parentId = null, string? soundId = null)
+    {
+        _groupDialogBoardId = boardId;
+        _groupDialogParentId = parentId;
+        _groupDialogSoundId = soundId;
+        _groupDialogOpen = true;
+    }
+
+    private void CloseGroupDialog() => _groupDialogOpen = false;
+
+    private string? ValidateNewGroup(string name) =>
+        SoundboardGroups.NameProblem(State.Soundboards.FirstOrDefault(b => b.Id == _groupDialogBoardId), name);
+
+    private Task<string?> CreateNamedGroup(string name)
+    {
+        if (_groupDialogBoardId is not { } boardId) return Task.FromResult<string?>(SoundboardGroups.BoardNotFound);
+        var result = SoundboardGroups.Create(Studio, boardId, name, _groupDialogParentId);
+        if (result.Group is { } group)
+        {
+            if (_groupDialogParentId is { } parent) _openGroups.Add(parent);
+            _openGroups.Add(group.Id);
+            if (_groupDialogSoundId is { } soundId)
+                Studio.Update(StudioAreas.Soundboards, state => StudioActions.MoveSound(state, boardId, soundId, group.Id), HistoryWords.MovedSoundToAnotherGroup);
+        }
+
+        return Task.FromResult(result.Problem);
+    }
+
+    private void ToggleGroup(string id) { if (!_openGroups.Add(id)) _openGroups.Remove(id); }
+    private void EditGroup(string id) { _editingGroupId = id; _groupNameDraft = null; _groupNameProblem = null; _revealGroupEditor = true; }
     private void UpdateGroup(string boardId, string groupId, Action<SoundGroup> mutate, string description = HistoryWords.ChangedGroup, string? field = null) => Studio.Update(StudioAreas.Soundboards, s => { var group = s.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId); if (group is not null) mutate(group); }, description, field is null ? null : $"group:{groupId}:{field}");
-    private void RenameGroup(string boardId, string groupId, string? name) => UpdateGroup(boardId, groupId, g => g.Name = string.IsNullOrWhiteSpace(name) ? "Group" : name.Trim(), HistoryWords.RenamedGroup, "name");
+    private void RenameGroup(string boardId, string groupId, string? name)
+    {
+        _groupNameDraft = name ?? "";
+        _groupNameProblem = SoundboardGroups.NameProblem(State.Soundboards.FirstOrDefault(b => b.Id == boardId), name, groupId);
+        if (_groupNameProblem is not null) return;
+        _groupNameProblem = SoundboardGroups.Rename(Studio, boardId, groupId, name);
+        if (_groupNameProblem is null) _groupNameDraft = null;
+    }
+
+    private void ChangeGroupParent(string boardId, string groupId, string? parentId)
+    {
+        parentId = string.IsNullOrEmpty(parentId) ? null : parentId;
+        MoveGroup(boardId, groupId, parentId);
+        if (parentId is not null) _openGroups.Add(parentId);
+    }
+
+    private void ChangeSoundGroup(string soundId, string? groupId)
+    {
+        var board = State.Soundboards.FirstOrDefault(b => b.Sounds.Any(s => s.Id == soundId));
+        if (board is null) return;
+        if (groupId == SoundboardGroups.NewGroupId)
+        {
+            OpenGroupDialog(board.Id, soundId: soundId);
+            return;
+        }
+
+        var target = string.IsNullOrEmpty(groupId) ? null : groupId;
+        if (target is not null && !board.Groups.Any(g => g.Id == target)) return;
+        Studio.Update(StudioAreas.Soundboards, state => StudioActions.MoveSound(state, board.Id, soundId, target), HistoryWords.MovedSoundToAnotherGroup);
+    }
+
     private void DeleteGroup(string boardId, string groupId)
     {
         var group = State.Soundboards.FirstOrDefault(b => b.Id == boardId)?.Groups.FirstOrDefault(g => g.Id == groupId);
         if (group is null) return;
         Studio.Update(StudioAreas.Soundboards, s => StudioActions.DeleteSoundGroup(s, boardId, groupId), HistoryWords.DeletedGroup(group.Name));
         _editingGroupId = null;
+        _openGroups.Remove(groupId);
     }
     private void SetSoundsOnStream(bool value) => Studio.Update(StudioAreas.Soundboards, s => s.SoundsOnStream = value, value ? HistoryWords.TurnedSoundsOnStreamOn : HistoryWords.TurnedSoundsOnStreamOff);
     private void SetMasterVolume(object? value) => Studio.Update(StudioAreas.Soundboards, s => s.MasterVolume = Math.Clamp(FormValues.Number(value, s.MasterVolume), 0, 1), HistoryWords.ChangedMainVolume, "master-volume");
@@ -262,17 +351,57 @@
             if (problem is not null) Toasts.ShowInfo(problem);
         }
     }
-    private void StartSoundDrag(string id) { _draggedSoundId = id; }
-    private void EndSoundDrag() { _draggedSoundId = null; }
+    private void StartSoundDrag(string id) { _draggedSoundId = id; _draggedGroupId = null; }
+    private void StartGroupDrag(string id) { _draggedGroupId = id; _draggedSoundId = null; }
+    private void EndDrag() { _draggedSoundId = null; _draggedGroupId = null; }
     private void DropDraggedSound(string boardId, string? groupId, string? beforeSoundId = null)
     {
+        if (_draggedGroupId is not null) { DropDraggedGroup(boardId, groupId); return; }
         var soundId = _draggedSoundId;
-        EndSoundDrag();
-        if (soundId is null || !StudioActions.SoundMoveWouldChange(State, boardId, soundId, groupId, beforeSoundId)) return;
-        var sound = State.Soundboards.First(b => b.Id == boardId).Sounds.First(s => s.Id == soundId);
+        EndDrag();
+        var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        if (soundId is null || board is null || !StudioActions.SoundMoveWouldChange(State, boardId, soundId, groupId, beforeSoundId)) return;
+        var sound = board.Sounds.First(s => s.Id == soundId);
         var description = sound.GroupId == groupId ? HistoryWords.ReorderedSound : HistoryWords.MovedSoundToAnotherGroup;
         Studio.Update(StudioAreas.Soundboards, state =>
             StudioActions.MoveSound(state, boardId, soundId, groupId, beforeSoundId), description);
+        if (groupId is not null) _openGroups.Add(groupId);
+    }
+
+    private void DropOnGroup(string boardId, SoundGroup group)
+    {
+        if (_draggedSoundId is not null) DropDraggedSound(boardId, group.Id);
+        else if (_draggedGroupId is not null) DropDraggedGroup(boardId, group.ParentId, group.Id);
+    }
+
+    private void DropInsideGroup(string boardId, string groupId)
+    {
+        if (_draggedSoundId is not null) DropDraggedSound(boardId, groupId);
+        else if (_draggedGroupId is not null) DropDraggedGroup(boardId, groupId);
+    }
+
+    private void DropInUnassigned(string boardId)
+    {
+        if (_draggedSoundId is not null) DropDraggedSound(boardId, null);
+        else if (_draggedGroupId is not null) DropDraggedGroup(boardId, null);
+    }
+
+    private void DropDraggedGroup(string boardId, string? parentId, string? beforeId = null)
+    {
+        if (_draggedGroupId is not { } id) return;
+        EndDrag();
+        MoveGroup(boardId, id, parentId, beforeId);
+    }
+
+    private void MoveGroup(string boardId, string groupId, string? parentId, string? beforeId = null)
+    {
+        var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        if (board is null || !SoundboardGroups.WouldMove(board, groupId, parentId, beforeId)) return;
+        Studio.Update(StudioAreas.Soundboards, state =>
+        {
+            if (state.Soundboards.FirstOrDefault(b => b.Id == boardId) is { } target) SoundboardGroups.Move(target, groupId, parentId, beforeId);
+        }, HistoryWords.MovedGroup);
+        if (parentId is not null) _openGroups.Add(parentId);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -293,13 +422,13 @@
     }
     private static string HotkeyText(string? value) => string.IsNullOrWhiteSpace(value) ? "Not set" : value;
     private static string MoveBoardLabel(string name, int direction) => direction < 0 ? $"Move {name} left" : $"Move {name} right";
-    private Task OnTabChanged(string id) { _selectedBoardId = BoardIdFromTab(id); return Task.CompletedTask; }
+    private Task OnTabChanged(string id) { SelectBoard(BoardIdFromTab(id)); return Task.CompletedTask; }
     private static string BoardTabId(string id) => $"board-tab-{id}";
     private static string BoardIdFromTab(string id) => id.StartsWith("board-tab-", StringComparison.Ordinal) ? id[10..] : id;
 
-    private async Task ImportSoundsAsync(IReadOnlyList<string> paths)
+    private async Task ImportSoundsAsync(string boardId, IReadOnlyList<string> paths)
     {
-        _errors.Clear(); var boardId = SelectedBoardId; if (boardId is null) return;
+        _errors.Clear();
         var imported = new List<(string Path, string MediaId)>();
         foreach (var path in paths)
         {
@@ -315,30 +444,30 @@
             var board = s.Soundboards.FirstOrDefault(b => b.Id == boardId); if (board is null) return;
             foreach (var (path, mediaId) in imported)
             {
-                var name = System.IO.Path.GetFileNameWithoutExtension(path);
-                board.Sounds.Add(new SoundItem { Name = string.IsNullOrWhiteSpace(name) ? "Sound" : name, MediaId = mediaId, OriginalFileName = System.IO.Path.GetFileName(path), Emoji = Emojis[board.Sounds.Count % Emojis.Length], Color = Palette[board.Sounds.Count % Palette.Length], Volume = 0.8 });
+                board.Sounds.Add(SoundboardSounds.New(StageEditorMath.DisplayNameFromFile(path), mediaId, System.IO.Path.GetFileName(path), board.Sounds.Count));
             }
         }, HistoryWords.AddedSounds(imported.Count));
     }
 
-    private async Task ImportRecordingAsync(RecordedSound sound)
+    private async Task ImportRecordedAsync(string boardId, RecordedSound sound)
     {
         _errors.Clear();
-        var boardId = SelectedBoardId;
-        if (boardId is null) return;
+        if (!State.Soundboards.Any(b => b.Id == boardId)) { _errors.Add(SoundboardGroups.BoardNotFound); return; }
         var result = await Media.ImportFileAsync(sound.OriginalFilePath ?? sound.FilePath, MediaKind.Audio);
         if (!result.Success) { _errors.Add(result.Error ?? "That sound could not be added."); return; }
+        var added = false;
         Studio.Update(StudioAreas.Soundboards, state =>
         {
             var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
             if (board is null) return;
-            board.Sounds.Add(new SoundItem
-            {
-                Name = sound.Name, MediaId = result.MediaId!, OriginalFileName = sound.Name + ".wav",
-                Emoji = Emojis[board.Sounds.Count % Emojis.Length], Color = Palette[board.Sounds.Count % Palette.Length],
-                Volume = .8, Trim = sound.Trim,
-            });
+            var groupId = sound.SoundboardGroupId;
+            if (groupId is not null && !board.Groups.Any(g => g.Id == groupId)) groupId = null;
+            var item = SoundboardSounds.New(sound.Name, result.MediaId!, System.IO.Path.GetFileName(sound.FilePath), board.Sounds.Count, groupId);
+            item.Trim = sound.Trim;
+            board.Sounds.Add(item);
+            added = true;
         }, HistoryWords.AddedSounds(1));
+        if (!added) { Media.Delete(result.MediaId); _errors.Add(SoundboardGroups.BoardNotFound); }
     }
 
     private async Task ReplaceRecordingAsync(RecordedSound sound)
@@ -388,7 +517,7 @@
             case "delete": DeleteGroup(boardId, groupId); break;
             case "moveUp": case "moveDown":
                 var delta = command == "moveUp" ? -1 : 1;
-                Studio.Update(StudioAreas.Soundboards, s => { if (s.Soundboards.FirstOrDefault(b => b.Id == boardId) is { } b) ListMoves.Move(b.Groups, g => g.Id == groupId, delta); }, HistoryWords.Moved(name, delta < 0));
+                Studio.Update(StudioAreas.Soundboards, s => { if (s.Soundboards.FirstOrDefault(b => b.Id == boardId) is { } b) SoundboardGroups.MoveBy(b, groupId, delta); }, HistoryWords.Moved(name, delta < 0));
                 break;
         }
     }

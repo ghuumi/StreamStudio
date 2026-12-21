@@ -23,7 +23,8 @@ public sealed class SoundboardWindowModelTests
     private readonly FakeEvents _events = new();
     private readonly InMemorySettings _settings = new();
     private readonly FakeKeys _keys = new();
-    private readonly FakeRecording _recording = new();
+    private readonly FakeRecorder _recorder = new();
+    private readonly FakeMedia _media = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-10-23T19:30:00-07:00", CultureInfo.InvariantCulture));
 
     [Fact]
@@ -122,19 +123,18 @@ public sealed class SoundboardWindowModelTests
     [Fact]
     public async Task The_popout_records_a_sound_with_its_full_capture_and_selected_group()
     {
-        var recorder = new FakeSoundRecorder();
-        var media = new FakeMedia();
         _studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.Add(new SoundGroup { Id = "group" }));
-        using var model = new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, _time, NullLogger.Instance, recorder, media);
+        _recorder.OnRecord = _ => new RecordedSound("selected.wav", "Cheer") { OriginalFilePath = "original.wav", Trim = new SoundTrim { StartSeconds = 1.5 } };
+        using var model = NewModel();
 
-        Assert.Null(await model.RecordSoundAsync("group"));
+        Assert.True((await model.RecordSoundAsync("group")).Added);
 
-        Assert.Equal("original.wav", media.Imported);
+        Assert.Equal("original.wav", Assert.Single(_media.Paths));
         var added = _studio.Current.Soundboards[0].Sounds.Last();
         Assert.Equal("Cheer", added.Name);
         Assert.Equal("group", added.GroupId);
         Assert.Equal(1.5, added.Trim!.StartSeconds);
-        Assert.Equal("new.mp3", added.MediaId);
+        Assert.Equal("test-media", added.MediaId);
         Assert.Equal("Record a sound", model.View.Recording.Name);
     }
 
@@ -184,20 +184,86 @@ public sealed class SoundboardWindowModelTests
     }
 
     [Fact]
-    public async Task Its_record_button_starts_or_stops_the_local_video_recording()
+    public async Task Its_record_button_opens_the_sound_recorder_and_stays_clickable_while_it_is_open()
     {
         using var model = NewModel();
         var changes = 0;
         model.Changed += (_, _) => changes++;
 
-        await model.ToggleRecordingAsync();
-        Assert.Equal(1, _recording.Toggles);
+        await model.RecordSoundAsync();
+        Assert.Equal(1, _recorder.Opens);
+        Assert.NotNull(_recorder.Groups);
+        Assert.Equal("b1", _recorder.GroupsBoard);
 
-        _recording.Set(new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17)));
+        _recorder.SetOpen(true);
 
-        Assert.Equal(("Stop 0:17", "Recording · 0:17"), (model.View.Recording.Label, model.View.Recording.Detail));
+        Assert.Equal(("Record", "The sound recorder is open. Bring it to the front."), (model.View.Recording.Label, model.View.Recording.Name));
         Assert.True(model.View.Recording.Active);
+        Assert.False(model.View.Recording.Busy);
         Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task A_saved_sound_is_added_to_the_board_and_group_chosen_in_the_recorder()
+    {
+        _studio.Update(StudioAreas.Soundboards, state => state.Soundboards[0].Groups.Add(new SoundGroup { Id = "g", Name = "Greetings" }));
+        using var model = NewModel();
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
+        File.WriteAllText(path, "sound");
+        _recorder.OnRecord = groups =>
+        {
+            groups.GroupId = "g";
+            return new RecordedSound(path, "Hello");
+        };
+
+        var result = await model.RecordSoundAsync();
+
+        Assert.True(result.Added);
+        Assert.Null(result.Problem);
+        Assert.Equal(path, Assert.Single(_media.Paths));
+        Assert.False(File.Exists(path));
+        var sound = _studio.Current.Soundboards[0].Sounds.Last();
+        Assert.Equal(("Hello", "g", "test-media"), (sound.Name, sound.GroupId, sound.MediaId));
+        Assert.Equal(HistoryWords.AddedSounds(1), _studio.Descriptions.Last());
+    }
+
+    [Fact]
+    public async Task A_failed_import_never_adds_the_sound_and_discards_its_temporary_file()
+    {
+        using var model = NewModel();
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
+        File.WriteAllText(path, "sound");
+        _recorder.OnRecord = _ => new RecordedSound(path, "Hello");
+        _media.Failure = "That sound could not be added.";
+
+        var result = await model.RecordSoundAsync();
+
+        Assert.False(result.Added);
+        Assert.Equal(_media.Failure, result.Problem);
+        Assert.Equal(2, _studio.Current.Soundboards[0].Sounds.Count);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Groups_can_be_made_nested_and_reordered_without_losing_their_sounds()
+    {
+        _studio.Update(StudioAreas.Soundboards, state =>
+        {
+            state.Soundboards[0].Groups.Add(new SoundGroup { Id = "g", Name = "Greetings" });
+            state.Soundboards[0].Groups.Add(new SoundGroup { Id = "h", Name = "Other" });
+            state.Soundboards[0].Sounds[0].GroupId = "g";
+        });
+        using var model = NewModel();
+
+        var (group, problem) = model.CreateGroup("Tony Soprano", "g");
+        Assert.Null(problem);
+        Assert.NotNull(group);
+        Assert.True(model.MoveGroup(group.Id, "h"));
+        Assert.Equal("h", model.View.Groups.Single(g => g.Id == group.Id).ParentId);
+        Assert.False(model.MoveGroup("h", group.Id));
+        Assert.True(model.MoveGroup("h", null, "g"));
+        Assert.Equal(["h", "g"], model.View.Groups.Where(g => g.ParentId is null).Select(g => g.Id));
+        Assert.Equal("g", model.View.Sounds[0].GroupId);
     }
 
     [Fact]
@@ -378,12 +444,12 @@ public sealed class SoundboardWindowModelTests
 
         Assert.False(_studio.HasListeners);
         Assert.False(_keys.HasListeners);
-        Assert.False(_recording.HasListeners);
+        Assert.False(_recorder.HasListeners);
         _studio.Current.Soundboards[0].Sounds[0].Name = "Big air horn";
         Assert.False(model.Refresh());
         model.SelectBoard("b2");
-        await model.ToggleRecordingAsync();
-        Assert.Equal(0, _recording.Toggles);
+        await model.RecordSoundAsync();
+        Assert.Equal(0, _recorder.Opens);
         Assert.Equal(0, changes);
         Assert.Equal(0, _settings.Updates);
         Assert.Equal("b1", model.View.BoardId);
@@ -394,38 +460,17 @@ public sealed class SoundboardWindowModelTests
     {
         var log = NullLogger.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(null!, _events, _settings, _keys, _recording, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, null!, _settings, _keys, _recording, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, null!, _keys, _recording, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, null!, _recording, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, null!, _time, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, null!, log));
-        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recording, _time, null!));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(null!, _events, _settings, _keys, _recorder, _media, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, null!, _settings, _keys, _recorder, _media, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, null!, _keys, _recorder, _media, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, null!, _recorder, _media, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, null!, _media, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recorder, null!, _time, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recorder, _media, null!, log));
+        Assert.Throws<ArgumentNullException>(() => new SoundboardWindowModel(_studio, _events, _settings, _keys, _recorder, _media, _time, null!));
     }
 
-    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recording, _time, NullLogger.Instance);
-
-    private sealed class FakeSoundRecorder : ISoundRecorder
-    {
-        public bool IsOpen => false;
-        public event EventHandler? Changed { add { } remove { } }
-        public Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<RecordedSound?>(new RecordedSound("selected.wav", "Cheer") { OriginalFilePath = "original.wav", Trim = new SoundTrim { StartSeconds = 1.5 } });
-        public void CloseForQuit() { }
-    }
-
-    private sealed class FakeMedia : IMediaLibrary
-    {
-        public string? Imported { get; private set; }
-        public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default)
-        {
-            Imported = path;
-            return Task.FromResult(new MediaImportResult("new.mp3", MediaKind.Audio, null, null, null));
-        }
-        public string? GetPath(string? mediaId) => null;
-        public void Delete(string? mediaId) { }
-    }
+    private SoundboardWindowModel NewModel() => new(_studio, _events, _settings, _keys, _recorder, _media, _time, NullLogger.Instance);
 
     private static StudioState ThreeBoards() => new()
     {
@@ -488,34 +533,60 @@ public sealed class SoundboardWindowModelTests
         public void StopTest() => Stops++;
     }
 
-    private sealed class FakeRecording : IOfflineRecording
+    private sealed class FakeRecorder : ISoundRecorder
     {
-        public OfflineRecordingStatus Status { get; private set; } = new();
+        public bool IsOpen { get; private set; }
 
-        public int Toggles { get; private set; }
+        public int Opens { get; private set; }
+
+        public SoundboardGroupPicker? Groups { get; private set; }
+
+        public string? GroupsBoard => Groups?.BoardId;
+
+        public Func<SoundboardGroupPicker, RecordedSound?>? OnRecord { get; set; }
 
         public bool HasListeners => Changed is not null;
 
         public event EventHandler? Changed;
 
-        public void Set(OfflineRecordingStatus status)
+        public void SetOpen(bool open)
         {
-            Status = status;
+            IsOpen = open;
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
-        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public Task ToggleAsync(CancellationToken cancellationToken = default)
+        public Task<RecordedSound?> RecordAsync(CancellationToken cancellationToken = default)
         {
-            Toggles++;
-            return Task.CompletedTask;
+            Opens++;
+            return Task.FromResult<RecordedSound?>(null);
         }
 
-        public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<RecordedSound?> RecordAsync(SoundboardGroupPicker groups, CancellationToken cancellationToken = default)
+        {
+            Opens++;
+            Groups = groups;
+            return Task.FromResult(OnRecord?.Invoke(groups));
+        }
 
-        public Task<TimeSpan?> MarkAsync(CancellationToken cancellationToken = default) => Task.FromResult<TimeSpan?>(null);
+        public void CloseForQuit() { }
+    }
+
+    private sealed class FakeMedia : IMediaLibrary
+    {
+        public List<string> Paths { get; } = [];
+        public string? Failure { get; set; }
+
+        public Task<MediaImportResult> ImportAsync(Stream content, string originalFileName, MediaKind? expected = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Failure is null ? new MediaImportResult("test-media", MediaKind.Audio, null, null, null) : MediaImportResult.Fail(Failure));
+
+        public Task<MediaImportResult> ImportFileAsync(string path, MediaKind? expected = null, CancellationToken cancellationToken = default)
+        {
+            Paths.Add(path);
+            return ImportAsync(Stream.Null, Path.GetFileName(path), expected, cancellationToken);
+        }
+
+        public string? GetPath(string? mediaId) => null;
+
+        public void Delete(string? mediaId) { }
     }
 }

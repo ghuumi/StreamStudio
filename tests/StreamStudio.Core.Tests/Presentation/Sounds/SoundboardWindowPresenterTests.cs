@@ -1,7 +1,6 @@
 using System.Globalization;
 using StreamStudio.Core.Hotkeys;
 using StreamStudio.Core.Presentation.Sounds;
-using StreamStudio.Core.Recording;
 using StreamStudio.Core.Studio;
 
 namespace StreamStudio.Core.Tests.Presentation.Sounds;
@@ -38,43 +37,32 @@ public sealed class SoundboardWindowPresenterTests
     }
 
     [Fact]
-    public void Recording_follows_the_local_video_recorder_and_only_redraws_for_visible_state()
+    public void Recording_opens_the_sound_recorder_and_only_redraws_for_visible_state()
     {
-        var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, new OfflineRecordingStatus());
-        var recording = SoundboardWindowPresenter.View(
-            HerBoards(),
-            "b1",
-            SoundKeysState.Off,
-            Now,
-            new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: false));
-        var paused = SoundboardWindowPresenter.RecordingView(
-            new OfflineRecordingStatus(StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: true));
-        var failed = SoundboardWindowPresenter.RecordingView(
-            new OfflineRecordingStatus(StreamRecordingPhase.Failed, Problem: "Check the video engine, then try again."));
+        var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now);
+        var open = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true);
 
-        Assert.Equal(new SoundboardRecordingView("Record", "Start video recording", null, false, false, false), idle.Recording);
-        Assert.Equal(
-            new SoundboardRecordingView("Stop 0:17", "Stop video recording", "Recording · 0:17", true, false, false),
-            recording.Recording);
-        Assert.Equal("Paused · 0:17", paused.Detail);
-        Assert.Equal(("Try again", "Check the video engine, then try again.", true), (failed.Label, failed.Detail, failed.IsProblem));
-        Assert.NotEqual(idle, recording);
-        Assert.NotEqual(
-            SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, new OfflineRecordingStatus(StreamRecordingPhase.Starting)),
-            recording);
+        Assert.Equal(new SoundboardRecordingView("Record", "Record a sound", null, false, false, false), idle.Recording);
+        Assert.Equal(new SoundboardRecordingView("Record", "The sound recorder is open. Bring it to the front.", null, true, false, false), open.Recording);
+        Assert.NotEqual(idle, open);
+        Assert.Equal(open, SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now, true));
     }
 
-    [Theory]
-    [InlineData(false, "Recording")]
-    [InlineData(true, "Paused")]
-    public void Active_recording_shows_a_problem_and_keeps_stop_available(bool paused, string state)
+    [Fact]
+    public void Nested_groups_keep_their_parents_and_order_in_the_window_view()
     {
-        var view = SoundboardWindowPresenter.RecordingView(new OfflineRecordingStatus(
-            StreamRecordingPhase.Recording, Elapsed: TimeSpan.FromSeconds(17), Paused: paused, Problem: "Could not stop."));
+        var state = HerBoards();
+        var board = state.Soundboards[0];
+        board.Groups.Add(new SoundGroup { Id = "g", Name = "Greetings" });
+        board.Groups.Add(new SoundGroup { Id = "t", Name = "Tony Soprano", ParentId = "g" });
+        board.Groups.Add(new SoundGroup { Id = "s", Name = "Sarcastic", ParentId = "t" });
 
-        Assert.Equal(
-            new SoundboardRecordingView("Stop 0:17", "Stop video recording", $"{state} · 0:17 · Could not stop.", true, false, true),
-            view);
+        var view = SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now);
+
+        Assert.Equal(["g", "t", "s"], view.Groups.Select(g => g.Id));
+        Assert.Equal([null, "g", "t"], view.Groups.Select(g => g.ParentId));
+        board.Groups.Reverse();
+        Assert.NotEqual(view, SoundboardWindowPresenter.View(state, "b1", SoundKeysState.Off, Now));
     }
 
     [Fact]

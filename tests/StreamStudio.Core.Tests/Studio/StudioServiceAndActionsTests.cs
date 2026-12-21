@@ -137,6 +137,7 @@ public sealed class StudioServiceTests : IDisposable
             {
                 var board = state.Soundboards[0];
                 board.Groups.Add(new SoundGroup { Id = "group", Name = "Funny", Color = "#123456" });
+                board.Groups.Add(new SoundGroup { Id = "nested", Name = "Nested", ParentId = "group" });
                 board.Sounds.Add(new SoundItem { Id = "assigned", GroupId = "group", Color = "#ABCDEF" });
                 board.Sounds.Add(new SoundItem { Id = "missing", GroupId = "other" });
             });
@@ -146,6 +147,7 @@ public sealed class StudioServiceTests : IDisposable
         using var reloaded = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance);
         var saved = reloaded.Current.Soundboards[0];
         Assert.Equal(("Funny", "#123456"), (saved.Groups[0].Name, saved.Groups[0].Color));
+        Assert.Equal("group", saved.Groups[1].ParentId);
         Assert.Equal("group", saved.Sounds[0].GroupId);
         Assert.Equal("#ABCDEF", saved.Sounds[0].Color);
         Assert.Null(saved.Sounds[1].GroupId);
@@ -330,6 +332,32 @@ public sealed class StudioServiceTests : IDisposable
         Assert.Empty(service.Current.Goals);
         await service.FlushAsync();
         Assert.DoesNotContain("Sample goal", File.ReadAllText(paths.StudioFile));
+    }
+
+    [Fact]
+    public async Task Group_reordering_and_nesting_can_be_undone_and_redone()
+    {
+        var paths = AppPaths.ForRoot(_root); paths.EnsureCreated();
+        using var history = new UndoHistory(new FakeTimeProvider(), NullLogger<UndoHistory>.Instance);
+        using var service = new StudioService(paths, new FakeTimeProvider(), NullLogger<StudioService>.Instance, history);
+        service.Update(StudioAreas.Soundboards, state =>
+        {
+            var board = state.Soundboards[0];
+            board.Groups.Add(new SoundGroup { Id = "g", Name = "Greetings" });
+            board.Groups.Add(new SoundGroup { Id = "o", Name = "Other" });
+        }, "Added groups");
+        service.Update(StudioAreas.Soundboards, state => SoundboardGroups.Move(state.Soundboards[0], "o", null, "g"), "Moved a group");
+
+        Assert.Equal(["o", "g"], service.Current.Soundboards[0].Groups.Select(g => g.Id));
+        Assert.True((await history.UndoAsync(TestContext.Current.CancellationToken)).Done);
+        Assert.Equal(["g", "o"], service.Current.Soundboards[0].Groups.Select(g => g.Id));
+        Assert.True((await history.RedoAsync(TestContext.Current.CancellationToken)).Done);
+        Assert.Equal(["o", "g"], service.Current.Soundboards[0].Groups.Select(g => g.Id));
+
+        service.Update(StudioAreas.Soundboards, state => SoundboardGroups.Move(state.Soundboards[0], "o", "g"), "Nested a group");
+        Assert.Equal("g", service.Current.Soundboards[0].Groups.Single(g => g.Id == "o").ParentId);
+        Assert.True((await history.UndoAsync(TestContext.Current.CancellationToken)).Done);
+        Assert.Null(service.Current.Soundboards[0].Groups.Single(g => g.Id == "o").ParentId);
     }
 
     [Fact]

@@ -195,6 +195,7 @@ public sealed class SoundGroup : IStudioItem
     public string Id { get; set; } = StudioIds.New();
     public string Name { get; set; } = "New group";
     public string Color { get; set; } = "#7C3AED";
+    public string? ParentId { get; set; }
 }
 
 public sealed class SoundItem : IStudioItem

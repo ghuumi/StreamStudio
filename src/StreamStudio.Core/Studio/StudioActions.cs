@@ -15,7 +15,8 @@ public static class StudioActions
         if (board is null
             || sound is null
             || beforeSoundId == soundId
-            || groupId is not null && !board.Groups.Any(g => g.Id == groupId))
+            || groupId is not null && !board.Groups.Any(g => g.Id == groupId)
+            || beforeSoundId is not null && !board.Sounds.Any(s => s.Id == beforeSoundId && s.GroupId == groupId))
         {
             return false;
         }
@@ -60,7 +61,7 @@ public static class StudioActions
         return true;
     }
 
-    /// <summary>Deletes a sound group and returns an undo action that restores only its unchanged memberships.</summary>
+    /// <summary>Deletes a sound group, promotes its children and returns an undo action for unchanged memberships.</summary>
     public static Action<StudioState>? DeleteSoundGroup(StudioState state, string boardId, string groupId)
     {
         var board = state.Soundboards.FirstOrDefault(b => b.Id == boardId);
@@ -69,14 +70,18 @@ public static class StudioActions
 
         var group = StudioJson.DeepClone(board.Groups[index]);
         var soundIds = board.Sounds.Where(s => s.GroupId == groupId).Select(s => s.Id).ToHashSet();
+        var childIds = board.Groups.Where(g => g.ParentId == groupId).Select(g => g.Id).ToHashSet();
         board.Groups.RemoveAt(index);
+        foreach (var child in board.Groups.Where(g => g.ParentId == groupId)) child.ParentId = group.ParentId;
         foreach (var sound in board.Sounds.Where(s => s.GroupId == groupId)) sound.GroupId = null;
 
         return current =>
         {
             var target = current.Soundboards.FirstOrDefault(b => b.Id == boardId);
-            if (target is null) return;
+            if (target is null || target.Groups.Any(g => g.Id == groupId)) return;
             target.Groups.Insert(Math.Min(index, target.Groups.Count), StudioJson.DeepClone(group));
+            foreach (var child in target.Groups.Where(g => childIds.Contains(g.Id) && g.ParentId == group.ParentId))
+                child.ParentId = groupId;
             foreach (var sound in target.Sounds.Where(s => s.GroupId is null && soundIds.Contains(s.Id)))
                 sound.GroupId = groupId;
         };

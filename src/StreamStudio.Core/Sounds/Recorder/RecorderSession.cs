@@ -83,7 +83,8 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
         string outputFolder,
         TimeProvider time,
         Action<RecorderSettings>? remember = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        SoundboardGroupPicker? soundboardGroups = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -96,6 +97,7 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
         _time = time;
         _remember = remember;
         _logger = logger ?? NullLogger.Instance;
+        SoundboardGroups = soundboardGroups;
         _microphone = new Slot(RecorderSource.Microphone, settings.UseMicrophone, settings.MicrophoneId);
         _speakers = new Slot(RecorderSource.Speakers, settings.UseSpeakers, settings.SpeakersId);
         _slots = [_microphone, _speakers];
@@ -116,6 +118,8 @@ public sealed class RecorderSession : IDisposable, INotifyChanged
     {
         get { lock (_gate) return _view; }
     }
+
+    public SoundboardGroupPicker? SoundboardGroups { get; }
 
     /// <summary>
     /// Finishes with the sound she saved, or null when she closed the recorder without saving (or it was told to close).
