@@ -37,8 +37,8 @@ export function attach(root, dotNet) {
   state.click = event => onClick(state, event);
   state.blur = () => cancel(state);
 
-  root.addEventListener('pointerdown', state.pointerDown, true);
   root.addEventListener('dragstart', state.dragStart, true);
+  state.document.addEventListener('pointerdown', state.pointerDown, true);
   state.document.addEventListener('pointermove', state.pointerMove, { capture: true, passive: false });
   state.document.addEventListener('pointerup', state.pointerUp, true);
   state.document.addEventListener('pointercancel', state.pointerCancel, true);
@@ -56,8 +56,8 @@ export function detach(idOrRoot) {
   if (!state) return;
 
   finishImmediately(state);
-  state.root.removeEventListener('pointerdown', state.pointerDown, true);
   state.root.removeEventListener('dragstart', state.dragStart, true);
+  state.document.removeEventListener('pointerdown', state.pointerDown, true);
   state.document.removeEventListener('pointermove', state.pointerMove, true);
   state.document.removeEventListener('pointerup', state.pointerUp, true);
   state.document.removeEventListener('pointercancel', state.pointerCancel, true);
@@ -100,7 +100,9 @@ export function destinationFor(source, target) {
 }
 
 function onPointerDown(state, event) {
-  if (event.button !== 0 || event.isPrimary === false || state.pending || state.drag) return;
+  if (event.button !== 0 || event.isPrimary === false) return;
+  state.suppressClick = null;
+  if (state.pending || state.drag) return;
   const element = event.target?.closest ? event.target : event.target?.parentElement;
   if (!element) return;
   const source = element.closest('[data-drag-kind]');
@@ -182,7 +184,7 @@ function begin(state, pending, event) {
     previousY: event.clientY,
     ending: false,
   };
-  state.suppressClick = { kind: pending.kind, id: pending.id, until: Number.POSITIVE_INFINITY };
+  state.suppressClick = { kind: pending.kind, id: pending.id, pointerId: pending.pointerId };
   scheduleFrame(state);
 }
 
@@ -220,9 +222,11 @@ function onNativeDragStart(state, event) {
 }
 
 function onClick(state, event) {
-  if (!state.suppressClick || event.detail === 0 || performance.now() > state.suppressClick.until) return;
+  if (!state.suppressClick || event.detail === 0 ||
+      typeof event.pointerId === 'number' && event.pointerId !== state.suppressClick.pointerId) return;
   const source = event.target?.closest?.('[data-drag-kind]');
   if (!source || source.dataset.dragKind !== state.suppressClick.kind || source.dataset.dragId !== state.suppressClick.id) return;
+  state.suppressClick = null;
   event.preventDefault();
   event.stopImmediatePropagation();
 }
@@ -262,7 +266,6 @@ async function finish(state, found) {
   if (!instances.has(state.id) || state.drag !== drag) return;
   const origin = findSource(state.root, drag.kind, drag.id)?.getBoundingClientRect() ?? drag.rect;
   await settle(state, accepted ? targetRect ?? origin : origin, accepted);
-  state.suppressClick = { kind: drag.kind, id: drag.id, until: performance.now() + 420 };
   clearDrag(state);
 }
 
@@ -277,7 +280,6 @@ function cancel(state) {
   const origin = drag.source.isConnected ? drag.source.getBoundingClientRect() : drag.rect;
   settle(state, origin, false).then(() => {
     if (state.drag === drag) {
-      state.suppressClick = { kind: drag.kind, id: drag.id, until: performance.now() + 420 };
       clearDrag(state);
     }
   });

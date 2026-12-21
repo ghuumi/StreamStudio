@@ -151,7 +151,133 @@ for (const kind of ['sound', 'group']) {
     assert.equal(fixture.app.children.some(element => element.classList.contains('soundboard-drag-preview')), false);
     detach(id);
   });
+
+  test(`a cancelled ${kind} release is suppressed even after the return animation`, async t => {
+    const fixture = fixtureWith(kind);
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const id = attach(fixture.root, { invokeMethodAsync: () => Promise.resolve(true) });
+
+    pointerDown(fixture.source, fixture.root);
+    fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+    fixture.document.fire('keydown', { key: 'Escape', preventDefault() { }, stopImmediatePropagation() { } });
+    await nextTurn();
+    now = 10000;
+    fixture.document.fire('pointerup', pointer(100, 100, 'up'));
+
+    const releaseClick = click(fixture.source);
+    fixture.document.fire('click', releaseClick);
+    assert.equal(releaseClick.prevented, true);
+    assert.equal(releaseClick.stopped, true);
+    detach(id);
+  });
+
+  for (const canceled of [false, true]) {
+    test(`a new ${kind} click during ${canceled ? 'cancellation' : 'settlement'} remains usable`, async () => {
+      const fixture = fixtureWith(kind);
+      let finishAnimation;
+      fixture.document.animationFinished = new Promise(resolve => { finishAnimation = resolve; });
+      const id = attach(fixture.root, { invokeMethodAsync: () => Promise.resolve(true) });
+
+      pointerDown(fixture.source, fixture.root);
+      fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+      if (canceled) {
+        fixture.document.fire('keydown', { key: 'Escape', preventDefault() { }, stopImmediatePropagation() { } });
+      } else {
+        fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+      }
+
+      pointerDown(fixture.source, fixture.root);
+      finishAnimation();
+      await nextTurn();
+      fixture.document.fire('pointerup', pointer(100, 100, 'up'));
+      const freshClick = click(fixture.source);
+      fixture.document.fire('click', freshClick);
+      assert.equal(freshClick.prevented, false);
+      assert.equal(freshClick.stopped, false);
+      detach(id);
+    });
+  }
+
+  test(`a new ${kind} click after settlement is not suppressed`, async () => {
+    const fixture = fixtureWith(kind);
+    const id = attach(fixture.root, { invokeMethodAsync: () => Promise.resolve(true) });
+
+    pointerDown(fixture.source, fixture.root);
+    fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+    fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+    await nextTurn();
+
+    pointerDown(fixture.source, fixture.root);
+    fixture.document.fire('pointerup', pointer(100, 100, 'up'));
+    const freshClick = click(fixture.source);
+    fixture.document.fire('click', freshClick);
+    assert.equal(freshClick.prevented, false);
+    detach(id);
+  });
 }
+
+test('drag release clicks are suppressed without blocking keyboard clicks or later pointer clicks', async () => {
+  const fixture = fixtureWith('sound');
+  const id = attach(fixture.root, { invokeMethodAsync: () => Promise.resolve(true) });
+
+  pointerDown(fixture.source, fixture.root);
+  fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+  fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+
+  const keyboardClick = click(fixture.source, 0);
+  fixture.document.fire('click', keyboardClick);
+  assert.equal(keyboardClick.prevented, false);
+  const otherPointerClick = click(fixture.source, 1, 8);
+  fixture.document.fire('click', otherPointerClick);
+  assert.equal(otherPointerClick.prevented, false);
+  const releaseClick = click(fixture.source);
+  fixture.document.fire('click', releaseClick);
+  assert.equal(releaseClick.prevented, true);
+  await nextTurn();
+  pointerDown(fixture.source, fixture.root);
+  fixture.document.fire('pointerup', pointer(100, 100, 'up'));
+  const freshClick = click(fixture.source);
+  fixture.document.fire('click', freshClick);
+  assert.equal(freshClick.prevented, false);
+  detach(id);
+});
+
+test('a late drop callback does not suppress a new gesture', async () => {
+  const fixture = fixtureWith('sound');
+  let finishDrop;
+  const id = attach(fixture.root, {
+    invokeMethodAsync: () => new Promise(resolve => { finishDrop = resolve; }),
+  });
+
+  pointerDown(fixture.source, fixture.root);
+  fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+  fixture.document.hit = fixture.target;
+  fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+  pointerDown(fixture.source, fixture.root);
+  finishDrop(true);
+  await nextTurn();
+
+  const freshClick = click(fixture.source);
+  fixture.document.fire('click', freshClick);
+  assert.equal(freshClick.prevented, false);
+  detach(id);
+});
+
+test('a primary pointerdown outside the soundboard clears stale suppression', async () => {
+  const fixture = fixtureWith('sound');
+  const id = attach(fixture.root, { invokeMethodAsync: () => Promise.resolve(true) });
+  pointerDown(fixture.source, fixture.root);
+  fixture.document.fire('pointermove', pointer(130, 120, 'move'));
+  fixture.document.fire('pointerup', pointer(130, 120, 'up'));
+  await nextTurn();
+
+  fixture.document.fire('pointerdown', pointer(0, 0, 'down', fixture.body));
+  const laterClick = click(fixture.source);
+  fixture.document.fire('click', laterClick);
+  assert.equal(laterClick.prevented, false);
+  detach(id);
+});
 
 function fixtureWith(kind) {
   const view = new FakeView();
@@ -186,7 +312,7 @@ function fixtureWith(kind) {
 }
 
 function pointerDown(source, root) {
-  root.fire('pointerdown', pointer(100, 100, 'down', source));
+  root.ownerDocument.fire('pointerdown', pointer(100, 100, 'down', source));
 }
 
 function pointer(clientX, clientY, phase, target = null) {
@@ -202,6 +328,18 @@ function pointer(clientX, clientY, phase, target = null) {
     preventDefault() { },
     stopImmediatePropagation() { },
     stopPropagation() { },
+  };
+}
+
+function click(target, detail = 1, pointerId = 7) {
+  return {
+    target,
+    detail,
+    pointerId,
+    prevented: false,
+    stopped: false,
+    preventDefault() { this.prevented = true; },
+    stopImmediatePropagation() { this.stopped = true; },
   };
 }
 
