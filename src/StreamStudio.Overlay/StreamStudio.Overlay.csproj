@@ -20,6 +20,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <InternalsVisibleTo Include="StreamStudio.Overlay.Tests" />
     <InternalsVisibleTo Include="StreamStudio.IntegrationTests" />
   </ItemGroup>
