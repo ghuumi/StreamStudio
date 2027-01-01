@@ -175,6 +175,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Watch(Studio);
         Listen(Account, Changed);
         Listen(Listening, Changed);
         Listen(Overlay, Changed);

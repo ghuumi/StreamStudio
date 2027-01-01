@@ -59,6 +59,33 @@ public sealed class SoundTagsTests
     }
 
     [Fact]
+    public void Groups_with_sounds_include_ancestors_and_handle_cycles_and_missing_groups()
+    {
+        var board = new Soundboard
+        {
+            Groups =
+            [
+                new SoundGroup { Id = "parent" },
+                new SoundGroup { Id = "child", ParentId = "parent" },
+                new SoundGroup { Id = "cycle1", ParentId = "cycle2" },
+                new SoundGroup { Id = "cycle2", ParentId = "cycle1" },
+                new SoundGroup { Id = "empty" },
+            ],
+        };
+        var sounds = new[]
+        {
+            new SoundItem { GroupId = "child" },
+            new SoundItem { GroupId = "cycle1" },
+            new SoundItem { GroupId = "missing" },
+            new SoundItem(),
+        };
+
+        var groups = SoundTags.GroupsWithSounds(board, sounds);
+
+        Assert.True(groups.SetEquals(["parent", "child", "cycle1", "cycle2"]));
+    }
+
+    [Fact]
     public void Adding_and_removing_a_tag_is_undoable_and_duplicate_tags_are_one_change()
     {
         var group = new SoundTagGroup { Id = "mood", Name = "Mood" };

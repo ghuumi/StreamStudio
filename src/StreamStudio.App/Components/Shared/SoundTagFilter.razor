@@ -1,7 +1,8 @@
 @inherits SubscribingComponent
 @inject IStudioService Studio
+@inject IJSRuntime JS
 
-<details class="sound-tag-filter @(_selected.Count > 0 ? "has-filter" : null)" data-testid="sound-tag-filter">
+<details @ref="_filter" class="sound-tag-filter @(_selected.Count > 0 ? "has-filter" : null)" data-testid="sound-tag-filter">
     <summary class="sound-tag-filter-trigger" aria-label="@TriggerLabel" title="@TriggerLabel">
         <FluentIcon Value="@(new Icons.Regular.Size16.Filter())" Color="Color.Custom" CustomColor="currentColor" />
         @if (_selected.Count > 0)
@@ -27,8 +28,8 @@
                     var all = group.Tags.All(t => _selected.Contains(t.Key));
                     var any = group.Tags.Any(t => _selected.Contains(t.Key));
                     <details class="sound-tag-filter-group" open>
-                        <summary class="@(!all && any ? "is-mixed" : null)">
-                            <input type="checkbox" checked="@all" aria-checked="@(!all && any ? "mixed" : all ? "true" : "false")" aria-label="@($"Select every tag in {group.Name}")"
+                        <summary>
+                            <input type="checkbox" checked="@all" data-indeterminate="@(!all && any ? "true" : "false")" aria-label="@($"Select every tag in {group.Name}")"
                                    @onclick:stopPropagation="true" @onchange="() => ToggleGroupAsync(group)" />
                             <span>@group.Name</span>
                             <span class="sound-tag-filter-total" aria-hidden="true">@group.Tags.Count</span>
@@ -69,6 +70,8 @@
     private IReadOnlyList<SoundTagGroupChoice> _groups = [];
     private IReadOnlyCollection<string>? _pendingSelection;
     private bool _groupDialogOpen;
+    private ElementReference _filter;
+    private JsModule _script = default!;
 
     [Parameter] public IEnumerable<SoundItem> Sounds { get; set; } = [];
 
@@ -82,7 +85,11 @@
         ? $"Filter sounds by tag, {_selected.Count} selected"
         : "Filter sounds by tag";
 
-    protected override void OnInitialized() => Watch(Studio);
+    protected override void OnInitialized()
+    {
+        Watch(Studio);
+        _script = new JsModule(JS, "./js/sound-tag-filter.js");
+    }
 
     protected override void OnParametersSet()
     {
@@ -95,6 +102,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await _script.TryInvokeVoidAsync("syncIndeterminate", _filter);
+        if (IsDisposed) return;
         if (_pendingSelection is not { } selection) return;
         _pendingSelection = null;
         await SelectedKeysChanged.InvokeAsync(selection);
@@ -134,4 +143,6 @@
         Task.FromResult(SoundTags.CreateGroup(Studio, name).Problem);
 
     private void CloseGroupDialog() => _groupDialogOpen = false;
+
+    protected override async ValueTask DisposeAsyncCore() => await _script.ReleaseAsync();
 }

@@ -156,7 +156,11 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             RenderBoards(view.Boards);
         }
 
-        if (shown is null || shown.BoardId != view.BoardId || !shown.Sounds.SequenceEqual(view.Sounds) || !shown.Groups.SequenceEqual(view.Groups))
+        if (shown is null
+            || shown.BoardId != view.BoardId
+            || !shown.Sounds.SequenceEqual(view.Sounds)
+            || !shown.Groups.SequenceEqual(view.Groups)
+            || !shown.SelectedTagKeys.SequenceEqual(view.SelectedTagKeys))
         {
             RenderSounds(view);
         }
@@ -264,6 +268,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         if (view.Groups.Count > 0 && (unassigned.Count > 0 || view.SelectedTagKeys.Count == 0))
         {
             var (fill, border) = Shade(SoundboardWindowPresenter.DefaultColor);
+            var unassignedOpen = view.SelectedTagKeys.Count > 0 || _unassignedOpen;
             var header = new Button
             {
                 Style = _toolButton,
@@ -271,13 +276,13 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
                 BorderBrush = border,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 4, 0, 4),
-                Content = $"{(_unassignedOpen ? "▾" : "▸")} Unassigned ({unassigned.Count})",
+                Content = $"{(unassignedOpen ? "▾" : "▸")} Unassigned ({unassigned.Count})",
             };
             AutomationProperties.SetName(header, $"Unassigned, {unassigned.Count} sounds, drop sounds here");
             MakeSoundDropTarget(header, header, null, border);
             header.Click += (_, _) =>
             {
-                _unassignedOpen = !_unassignedOpen;
+                if (_model.View.SelectedTagKeys.Count == 0) _unassignedOpen = !_unassignedOpen;
                 _recordGroupId = null;
                 RenderSounds(_model.View);
             };
@@ -327,8 +332,13 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         header.Click += (_, _) =>
         {
             if (_suppressGroupClick == group.Id) return;
-            if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
-            _recordGroupId = _openGroups.Contains(group.Id) ? group.Id : null;
+            if (_model.View.SelectedTagKeys.Count > 0)
+                _recordGroupId = group.Id;
+            else
+            {
+                if (!_openGroups.Add(group.Id)) _openGroups.Remove(group.Id);
+                _recordGroupId = _openGroups.Contains(group.Id) ? group.Id : null;
+            }
             RenderSounds(_model.View);
         };
         MakeDraggable(header, GroupDragFormat, group.Id);
@@ -766,10 +776,10 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             groupCheck.Click += (_, _) =>
             {
                 var selected = view.SelectedTagKeys.ToHashSet(StringComparer.Ordinal);
-                if (groupCheck.IsChecked == true)
-                    foreach (var tag in tags) selected.Add(tag.Key);
-                else
+                if (all)
                     foreach (var tag in tags) selected.Remove(tag.Key);
+                else
+                    foreach (var tag in tags) selected.Add(tag.Key);
                 _model.SetTagFilter(selected);
             };
 

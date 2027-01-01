@@ -63,6 +63,7 @@ public sealed class SoundboardWindowModelTests
         Assert.True(model.SetTagFilter([funny]));
         Assert.Equal(["s1"], model.View.Sounds.Select(s => s.Id));
         Assert.Equal([funny], model.View.SelectedTagKeys);
+        Assert.False(model.SetTagFilter([funny]));
 
         model.SelectBoard("b2");
         Assert.Equal(["s3"], model.View.Sounds.Select(s => s.Id));

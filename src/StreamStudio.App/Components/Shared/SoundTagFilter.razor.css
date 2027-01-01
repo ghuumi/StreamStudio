@@ -137,10 +137,6 @@
     content: "▾";
 }
 
-.sound-tag-filter-group > summary.is-mixed input {
-    accent-color: color-mix(in srgb, var(--app-accent) 70%, var(--app-panel));
-}
-
 .sound-tag-filter-total {
     color: var(--app-muted);
     font-size: 11px;

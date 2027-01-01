@@ -146,8 +146,11 @@ public static class SoundboardWindowPresenter
             .Select(t => t.Key)
             .ToArray();
         var filteredSounds = SoundTags.Filter(board?.Sounds ?? [], selectedTags);
+        var groupsWithSounds = board is not null && selectedTags.Length > 0
+            ? SoundTags.GroupsWithSounds(board, filteredSounds)
+            : null;
         var groups = board?.Groups
-            .Where(g => selectedTags.Length == 0 || SoundTags.GroupHasFilteredSound(board, g.Id, selectedTags))
+            .Where(g => groupsWithSounds is null || groupsWithSounds.Contains(g.Id))
             .Select(g => new SoundGroupView(g.Id, Plain(g.Name, "Group"), Color(g.Color), g.ParentId))
             .ToList() ?? [];
         var sounds = filteredSounds

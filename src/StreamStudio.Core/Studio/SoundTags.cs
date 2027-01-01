@@ -184,10 +184,18 @@ public static class SoundTags
         return (selectedKeys ?? []).Any(available.Contains);
     }
 
-    public static bool GroupHasFilteredSound(Soundboard board, string groupId, IEnumerable<string>? selectedKeys)
+    public static HashSet<string> GroupsWithSounds(Soundboard board, IEnumerable<SoundItem> sounds)
     {
-        var visible = Filter(board.Sounds, selectedKeys);
-        return visible.Any(s => s.GroupId == groupId || s.GroupId is { } child && SoundboardGroups.IsWithin(board, child, groupId));
+        var groups = board.Groups.ToDictionary(g => g.Id, StringComparer.Ordinal);
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sound in sounds)
+        {
+            var id = sound.GroupId;
+            while (id is not null && groups.TryGetValue(id, out var group) && result.Add(id))
+                id = group.ParentId;
+        }
+
+        return result;
     }
 
     public static void Normalize(StudioState state)
