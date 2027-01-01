@@ -74,6 +74,13 @@
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
 }
 
+.sound-tag-filter-menu:popover-open {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    box-sizing: border-box;
+}
+
 .sound-tag-filter-heading {
     display: flex;
     align-items: center;

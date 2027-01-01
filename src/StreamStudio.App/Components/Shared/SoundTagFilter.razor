@@ -10,7 +10,7 @@
             <span class="sound-tag-filter-count" aria-hidden="true">@_selected.Count</span>
         }
     </summary>
-    <div class="sound-tag-filter-menu" role="group" aria-label="@MenuLabel">
+    <div class="sound-tag-filter-menu" popover="manual" role="group" aria-label="@MenuLabel">
         <div class="sound-tag-filter-heading">
             <strong>Filter by tag</strong>
             <button type="button" class="sound-tag-filter-clear" disabled="@(_selected.Count == 0)" @onclick="ClearAsync">Clear</button>
@@ -102,7 +102,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await _script.TryInvokeVoidAsync("syncIndeterminate", _filter);
+        await _script.TryInvokeVoidAsync("sync", _filter);
         if (IsDisposed) return;
         if (_pendingSelection is not { } selection) return;
         _pendingSelection = null;
@@ -144,5 +144,5 @@
 
     private void CloseGroupDialog() => _groupDialogOpen = false;
 
-    protected override async ValueTask DisposeAsyncCore() => await _script.ReleaseAsync();
+    protected override async ValueTask DisposeAsyncCore() => await _script.ReleaseAsync("detach", _filter);
 }

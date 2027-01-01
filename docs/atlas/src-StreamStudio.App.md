@@ -386,7 +386,7 @@
 | [popover-menu.js](../../src/StreamStudio.App/wwwroot/js/popover-menu.js) | A small menu in the browser's top layer (popover="auto"). It opens at a point or under a button, keeps itself inside the window, moves focus with the arrow keys and gives focus back to where it was when it closes. |
 | [shallot-prompter.js](../../src/StreamStudio.App/wwwroot/js/shallot-prompter.js) | Start with: attach; play; pause. |
 | [shell.js](../../src/StreamStudio.App/wwwroot/js/shell.js) | Connects browser events such as file drops to the native WebView host. |
-| [sound-tag-filter.js](../../src/StreamStudio.App/wwwroot/js/sound-tag-filter.js) | Start with: syncIndeterminate. |
+| [sound-tag-filter.js](../../src/StreamStudio.App/wwwroot/js/sound-tag-filter.js) | Start with: sync; detach; placeMenu. |
 | [soundboard-drag.js](../../src/StreamStudio.App/wwwroot/js/soundboard-drag.js) | Pointer-driven Soundboard dragging: lifts a visual copy, follows the pointer across the app, and settles or returns it. |
 | [stage-editor.js](../../src/StreamStudio.App/wwwroot/js/stage-editor.js) | Start with: attach; detach; setItems. |
 | [sticker-maker.js](../../src/StreamStudio.App/wwwroot/js/sticker-maker.js) | The sticker and emote maker: crop a picture, optionally clear its background and shape it, then export PNGs. One editor per page. Everything stays on this PC; pictures never leave the app. |
