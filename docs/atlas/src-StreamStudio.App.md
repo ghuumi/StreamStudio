@@ -52,6 +52,8 @@
 
 | File | How to read it |
 |---|---|
+| [AppUpdateBanner.razor](../../src/StreamStudio.App/Components/Layout/AppUpdateBanner.razor) | Blazor component or shared Razor directives. Uses IAppUpdateService, IUiInterop, ILogger&lt;AppUpdateBanner&gt;. |
+| [AppUpdateBanner.razor.css](../../src/StreamStudio.App/Components/Layout/AppUpdateBanner.razor.css) | Scoped styles for AppUpdateBanner.razor. |
 | [EngineNoticeBanner.razor](../../src/StreamStudio.App/Components/Layout/EngineNoticeBanner.razor) | Blazor component or shared Razor directives. Messages from the built-in video engine at the top of every page: it stopped and was restarted (and whether she's live again), a scenes backup was loaded, a source couldn't load. Notices stay until she dismisses them. Uses IEngineSupervisor, ISettingsService, IUiInterop, ILogger&lt;EngineNoticeBanner&gt;. |
 | [EngineNoticeBanner.razor.css](../../src/StreamStudio.App/Components/Layout/EngineNoticeBanner.razor.css) | Scoped styles for EngineNoticeBanner.razor. |
 | [MainLayout.razor](../../src/StreamStudio.App/Components/Layout/MainLayout.razor) | Blazor component or shared Razor directives. Inside the themed shell, so its text follows the theme like the other dialogs. Uses ISettingsService, IRelayEngine, IObsController, ISecretMasker, IClipboardService, IShellNavigationRegistry, NavigationManager, IUiInterop, IOverlayFeed, IToastService. |
@@ -162,6 +164,8 @@
 | File | How to read it |
 |---|---|
 | [ActionButton.razor](../../src/StreamStudio.App/Components/Shared/ActionButton.razor) | Blazor component or shared Razor directives. A button for something that takes a moment: it shows a spinner while it works, ignores a second click until it is done, and names its shortcut in the tooltip. |
+| [AppUpdateSettings.razor](../../src/StreamStudio.App/Components/Shared/AppUpdateSettings.razor) | Blazor component or shared Razor directives. Uses ISettingsService, IAppUpdateService. |
+| [AppUpdateSettings.razor.css](../../src/StreamStudio.App/Components/Shared/AppUpdateSettings.razor.css) | Scoped styles for AppUpdateSettings.razor. |
 | [ChipKind.cs](../../src/StreamStudio.App/Components/Shared/ChipKind.cs) | Declares ChipKind. |
 | [CloseChoiceHost.razor](../../src/StreamStudio.App/Components/Shared/CloseChoiceHost.razor) | Blazor component or shared Razor directives. What the window's X does: asked once after the update (quit, or keep running in the tray), and every time while live. Rendered once, in MainLayout; MainWindow asks through CloseQuestions. Uses CloseQuestions, ISettingsService, IUiInterop, ILogger&lt;CloseChoiceHost&gt;. |
 | [CopyField.razor](../../src/StreamStudio.App/Components/Shared/CopyField.razor) | Blazor component or shared Razor directives. A read-only value with a Copy button (e.g. the OBS server and stream key). Secret values are hidden until "Show" is pressed, and are never written to the page while hidden. Uses IClipboardService. |
@@ -322,6 +326,9 @@
 
 | File | How to read it |
 |---|---|
+| [AppUpdateContracts.cs](../../src/StreamStudio.App/Shell/AppUpdateContracts.cs) | Declares AppUpdatePhase, AppUpdateState, IAppUpdateService, AppUpdatePackage, IAppUpdateClient. |
+| [AppUpdateService.cs](../../src/StreamStudio.App/Shell/AppUpdateService.cs) | Declares AppUpdateService. Methods to explore: CheckNowAsync, RestartAndUpdateAsync, SetReady. |
+| [AppUpdateWorker.cs](../../src/StreamStudio.App/Shell/AppUpdateWorker.cs) | Declares AppUpdateWorker. Methods to explore: ExecuteAsync. |
 | [BlazorPageGuard.cs](../../src/StreamStudio.App/Shell/BlazorPageGuard.cs) | What every window that shows the app's pages (the main window and the Magic Mirror) does to keep a page inside it: the page is sent a sandbox that leaves out new windows, an address leaves only through the link policy, and the control's own new-window handler is taken off. Declares BlazorPageGuard, PageProcessFailedException. |
 | [CameraFrameBuffer.cs](../../src/StreamStudio.App/Shell/CameraFrameBuffer.cs) | The memory the engine draws the camera window's picture into (laid out like the main preview's, see PreviewBufferLayout), and the event it sets after each frame. Declares CameraFrameBuffer. |
 | [CameraPopOutWindow.cs](../../src/StreamStudio.App/Shell/CameraPopOutWindow.cs) | The camera window: a plain window showing the picture the engine draws into a CameraFrameBuffer, for another app (TikTok LIVE Studio) to capture. It's on its own thread (CameraWindowHost), so a busy main window never makes its picture stutter. Declares CameraPopOutWindow. |
@@ -340,6 +347,7 @@
 | [StartupRunKeyService.cs](../../src/StreamStudio.App/Shell/StartupRunKeyService.cs) | Declares StartupRunKeyService. Methods to explore: RemoveForUninstall, StartAsync, StopAsync. |
 | [TrayIconService.cs](../../src/StreamStudio.App/Shell/TrayIconService.cs) | Declares TrayIconService. Methods to explore: StartAsync, StopAsync, ShowBalloon. |
 | [User32.cs](../../src/StreamStudio.App/Shell/User32.cs) | The Windows calls Stream Studio's own windows share: where a window and the mouse are, moving and sizing a window without activating it, the screens and their scaling, and leaving a window out of screen captures. Nothing here touches any other program. Declares ScreenInfo, CaptureExclusion, User32. |
+| [VelopackUpdateClient.cs](../../src/StreamStudio.App/Shell/VelopackUpdateClient.cs) | Declares VelopackUpdateClient. Methods to explore: CheckForUpdatesAsync, DownloadUpdatesAsync, ScheduleUpdateAndRestart. |
 | [WebViewNewWindowTakeover.cs](../../src/StreamStudio.App/Shell/WebViewNewWindowTakeover.cs) | BlazorWebView subscribes its own handler to the browser's new-window event, and that handler hands whatever address is asked for to Windows without asking the link policy. Declares WebViewNewWindowTakeover. |
 | [WebViewPreviewBridge.cs](../../src/StreamStudio.App/Shell/WebViewPreviewBridge.cs) | Creates the memory the built-in engine draws its live picture into, as a WebView2 shared buffer, so the page can draw it on a canvas without copies through .NET, the network or images. Declares WebViewPreviewBridge. |
 | [WindowStallLog.cs](../../src/StreamStudio.App/Shell/WindowStallLog.cs) | Writes to the log when the window stops answering for five seconds or more (when Windows would call it "Not responding") and when it answers again, so a freeze can be matched with what Stream Studio was doing at the time. Declares WindowStallLog. |

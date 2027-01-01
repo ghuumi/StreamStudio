@@ -159,3 +159,9 @@
 |---|---|
 | [ToolsIntegrationTests.cs](../../tests/StreamStudio.IntegrationTests/Tools/ToolsIntegrationTests.cs) | Declares ToolsIntegrationTests. Methods to explore: Dispose, OfficialResearchZipsImportAndVersionCheck, ResearchFfmpegCanBeUsedAsCustomFfmpeg. |
 | [VelopackToolMigrationE2ETests.cs](../../tests/StreamStudio.IntegrationTests/Tools/VelopackToolMigrationE2ETests.cs) | Declares VelopackToolMigrationE2ETests. Methods to explore: SetupUpdateMovesDownloadedToolsOutOfTheVelopackRoot, Dispose, EnsureVpkAsync. |
+
+## tests/StreamStudio.IntegrationTests/Updates
+
+| File | How to read it |
+|---|---|
+| [AppUpdateServiceTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateServiceTests.cs) | Declares AppUpdateServiceTests. Methods to explore: The\_packaged\_repository\_supplies\_the\_release\_feed, An\_installed\_copy\_downloads\_the\_latest\_release, A\_portable\_or\_development\_copy\_does\_not\_contact\_the\_release\_feed. |

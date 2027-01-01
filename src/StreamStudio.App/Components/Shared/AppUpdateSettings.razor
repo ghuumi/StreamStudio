@@ -1,0 +1,64 @@
+@inherits SubscribingComponent
+@using StreamStudio.Core.Presentation.Settings
+@inject ISettingsService Settings
+@inject IAppUpdateService Updates
+
+<div class="app-update-settings">
+    <label class="switch-line">
+        <input type="checkbox" checked="@Settings.Current.AutomaticUpdates" @onchange="SetAutomaticAsync" />
+        Download app updates automatically
+    </label>
+    <span class="ss-muted">Downloads the newest stable release from GitHub. You choose when to restart and install it.</span>
+    <span class="ss-muted" role="status">@StatusText</span>
+    @if (Updates.State.Phase == AppUpdatePhase.Downloading)
+    {
+        <FluentProgress Min="0" Max="100" Value="@Updates.State.Progress" />
+    }
+    <div class="ss-row">
+        @if (Updates.State.Phase == AppUpdatePhase.Ready)
+        {
+            <FluentButton Appearance="Appearance.Accent" OnClick="RestartAsync">Restart and update</FluentButton>
+        }
+        else
+        {
+            <FluentButton Appearance="Appearance.Outline"
+                          Disabled="@(Updates.State.IsBusy || Updates.State.Phase == AppUpdatePhase.Unavailable)"
+                          OnClick="CheckAsync">Check now</FluentButton>
+        }
+    </div>
+</div>
+
+@code {
+    private string StatusText => Updates.State.Phase switch
+    {
+        AppUpdatePhase.Checking => "Checking GitHub for the latest release…",
+        AppUpdatePhase.Downloading => $"Downloading Stream Studio {Updates.State.Version}… {Updates.State.Progress}%",
+        AppUpdatePhase.Ready => $"Stream Studio {Updates.State.Version} is downloaded and ready to install.",
+        AppUpdatePhase.Restarting => $"Restarting to install Stream Studio {Updates.State.Version}…",
+        AppUpdatePhase.UpToDate => "Stream Studio is up to date.",
+        AppUpdatePhase.Unavailable => "This portable or development copy can't install updates. The installed app checks GitHub automatically.",
+        AppUpdatePhase.Failed => "The update didn't finish. Try again later.",
+        _ when !Settings.Current.AutomaticUpdates => "Automatic app updates are off.",
+        _ => "Stream Studio checks when it opens and once a day when it isn't live.",
+    };
+
+    protected override void OnInitialized()
+    {
+        Watch(Settings);
+        Watch(Updates);
+    }
+
+    private Task CheckAsync() => Updates.CheckNowAsync();
+
+    private Task RestartAsync() => Updates.RestartAndUpdateAsync();
+
+    private async Task SetAutomaticAsync(ChangeEventArgs args)
+    {
+        var enabled = SettingsPageModel.ToBool(args.Value);
+        Settings.Update(s => s.AutomaticUpdates = enabled, HistoryWords.ChangedSetting);
+        if (enabled)
+        {
+            await Updates.CheckNowAsync();
+        }
+    }
+}

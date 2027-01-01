@@ -16,7 +16,7 @@ Stream Studio is a small project, so we can't promise how quickly we'll reply.
 
 ## Supported versions
 
-Only the **latest release** gets security fixes. If you use an older version, please update and check that the problem is still there before you report it. Stream Studio doesn't check for updates by itself (see the [privacy notice](PRIVACY.md)), so to hear about a new release, use **Watch → Custom → Releases** on this repository.
+Only the **latest release** gets security fixes. If you use an older version, please update and check that the problem is still there before you report it. Installed copies check this repository's public stable release feed when they open and once a day when they aren't live, download a newer package, and wait for you to restart and install it. Automatic checks can be turned off in **Settings → App** (see the [privacy notice](PRIVACY.md)).
 
 ## What's worth reporting
 
@@ -26,7 +26,7 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - **The overlay server.** It only listens on `127.0.0.1` (this PC only, port 17645 by default), and its pages need a secret token in the address. A way around that is worth reporting.
 - **OBS on another PC.** This is off by default. If you turn on **Allow OBS on another PC**, the port that receives your picture (1935 by default) also listens on your home network, and a private publish key is required. A way in without the key is worth reporting.
 - **Going live.** Stream Studio checks it's really talking to Twitch, YouTube or Kick before it sends your key, and it never switches to an insecure connection by itself. If a server's address isn't secure (it starts with `rtmp://` instead of `rtmps://`), Stream Studio warns you, because people on the same network could see your stream key. (TikTok doesn't offer a secure connection for apps.)
-- **Downloads.** The streaming tools and the video engine are downloaded on first run and checked against pinned SHA-256 hashes before they're used.
+- **Downloads.** The streaming tools and the video engine are downloaded on first run and checked against pinned SHA-256 hashes before they're used. Velopack app updates come only from this repository's GitHub Releases feed and are checked against the package fingerprint in that feed.
 - **Links.** Stream Studio only opens web and email links outside its window, and checks each one first. Its own window also doesn't let a page open other windows or programs by itself. A way to make it open anything else (a file, a program, a share on another PC) is worth reporting.
 - **Scenes you import.** When you import scenes from OBS or Streamlabs, files and web pages that live on another PC's share (an address like `\\PC\share\clip.mp4`) are left out and never contacted, so a scene file from someone else can't make your PC connect to their computer. Only import scenes you trust all the same.
 - **The video editor (ReelForge).** Its auto-captions use the speech engine that comes with the editor and only fetch the two speech models Stream Studio names, each at one fixed version, and any other address is refused. Pasting a link contacts that link's site, like a browser would. A way to make the editor load code or models from anywhere else is worth reporting.
@@ -52,8 +52,9 @@ Stream Studio runs on your own PC. These are the parts that matter most:
 - **Releases are built by GitHub**, not on a personal PC, from the code you can read here, and only after the owner approves each one.
 - **Pinned and scanned.** The build uses exact, reviewed versions of every GitHub Action, and packages only come from nuget.org. It stops if a package has a known high or critical vulnerability. Dependabot suggests updates every week, and GitHub's code scanner (CodeQL) checks every change.
 - **The video editor** is built from one fixed version of its code, with its packages checked against their fingerprints and without running their install scripts.
-- **Nothing updates itself.** A new version only reaches your PC when you download and install it;
-  the optional managed workflow must be manually dispatched and approved.
+- **Installed copies can prepare app updates.** A published stable release can be checked and downloaded automatically,
+  but it is installed only after you choose **Restart and update**. Portable and development copies do not check or
+  install updates this way. The optional managed workflow must still be manually dispatched and approved.
 
 ## Verify your download
 

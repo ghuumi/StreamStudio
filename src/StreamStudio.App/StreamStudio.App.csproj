@@ -10,9 +10,14 @@
     <StartupObject>StreamStudio.App.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\StreamStudio.ico</ApplicationIcon>
+    <StreamStudioUpdateFeedUrl Condition="'$(StreamStudioUpdateFeedUrl)' == ''">https://github.com/ghuumi/StreamStudio</StreamStudioUpdateFeedUrl>
     <!-- WFO0003 wants WinForms apps to set DPI mode in code; this is a WPF app whose DPI awareness belongs in app.manifest. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="StreamStudioUpdateFeedUrl" Value="$(StreamStudioUpdateFeedUrl)" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- WinForms is only used for the tray icon; keep its namespaces out of the global usings so WPF

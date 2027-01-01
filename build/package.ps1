@@ -12,7 +12,7 @@
          - StreamStudio-win-Setup.exe   per-user install (no admin), Start menu + desktop shortcuts,
                                         installs the Microsoft Edge WebView2 runtime if it's missing
          - StreamStudio-win-Portable.zip  unzip-and-run copy
-         - *.nupkg + releases.*.json      update packages (for a future update feed)
+         - *.nupkg + releases.*.json      packages for the app's built-in release update feed
     3. Prints the SHA-256 of every file it produced.
 
     Unless you sign it, the installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC"
@@ -24,6 +24,9 @@
 
 .PARAMETER OutputDir
     Where the installer and zip go. Defaults to artifacts/releases (git-ignored).
+
+.PARAMETER UpdateFeedUrl
+    Public HTTPS GitHub repository URL embedded in the app for its Velopack update feed.
 
 .PARAMETER AzureSigningFile
     Path to the Azure Artifact Signing metadata JSON file (Endpoint, CodeSigningAccountName, CertificateProfileName).
@@ -42,6 +45,7 @@ param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
     [string]$OutputDir,
+    [string]$UpdateFeedUrl = 'https://github.com/ghuumi/StreamStudio',
     [switch]$NoReadyToRun,
     [string]$SignParams,
     [string]$AzureSigningFile
@@ -73,6 +77,9 @@ if (-not $Version) {
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$Version' isn't SemVer (e.g. 1.2.3 or 1.2.3-beta.1)."
 }
+if ($UpdateFeedUrl -notmatch '^https://github\.com/[0-9A-Za-z_.-]+/[0-9A-Za-z_.-]+/?$') {
+    throw "Update feed '$UpdateFeedUrl' isn't a public HTTPS GitHub repository URL."
+}
 
 Push-Location $desktop
 try {
@@ -82,7 +89,8 @@ try {
     $readyToRun = if ($NoReadyToRun) { 'false' } else { 'true' }
     Invoke-Checked "Publishing Stream Studio $Version ($Runtime, self-contained)" {
         dotnet publish $appProject -c $Configuration -r $Runtime --self-contained true `
-            "-p:Version=$Version" "-p:PublishReadyToRun=$readyToRun" -o $publishDir --nologo
+            "-p:Version=$Version" "-p:PublishReadyToRun=$readyToRun" `
+            "-p:StreamStudioUpdateFeedUrl=$UpdateFeedUrl" -o $publishDir --nologo
     }
 
     $mainExe = Join-Path $publishDir 'StreamStudio.exe'

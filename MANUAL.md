@@ -2620,19 +2620,23 @@ Anyone with your stream key can stream to your channel, so Stream Studio guards 
 
 ## Your data and privacy
 
-You don't need a Stream Studio account. There are no ads, tracking or analytics, and the app doesn't check
-for updates by itself. Saved files stay local by default. If you configure a cloud library and choose to
-send media, those files go to your library. See the [privacy notice](PRIVACY.md) for what each service receives.
+You don't need a Stream Studio account, and there are no ads, tracking or analytics. The installed app checks
+GitHub's public release feed when it opens and once a day when it isn't live, downloads a newer stable package
+and waits for you to restart before installing it. Turn that off in **Settings → App**; portable and development
+copies don't check for updates. Saved files stay local by default. If you configure a cloud library and choose
+to send media, those files go to your library. See the [privacy notice](PRIVACY.md) for what each service receives.
 
 | Folder | What's in it |
 |---|---|
 | `%APPDATA%\StreamStudio` | `settings.json`, `studio.json` (your on-stream tools), `shallot.json` (the private [News](#news-produce-a-news-broadcast) scripts, script sections, rundown types, named editions and rundowns, teleprompter choice, transition choice, theme, network name and slogan, and links to recorded takes; the scripts and take links are never sent to the browser overlay), `media\` (your sounds and images), `recordings\` ([My recordings](#my-recordings): the sounds you recorded or brought in from your soundboard, and `library.json`, the list of their names), `face-looks.json` (the [makeup looks](#makeup-and-touch-up) you saved under **My looks**), `cloud-account.json` (the public connection details for your [cloud library](#keep-a-private-copy-in-your-own-cloud-library)), `cloud-library.json` (which files were sent and which were kept here), `engine\` (the built-in video engine's scenes in `scenes.json`, its settings in `engine-settings.json`, the scene backups in `backups\`, including the copies saved before each bring-over or copy from Streamlabs, and `import-ledger.json`, which remembers what came from OBS or Streamlabs so Stream Studio can tell what changed there), `obs-pictures\` (copies of pictures you put into scenes, so deleting a sticker never breaks a scene), `obs-backups\` (copies of your own OBS's settings made before Stream Studio changed them, and the stream quality restore point), `settings-backups\` (this PC's settings as they were before settings were [brought from another PC](#move-your-settings-to-another-pc); the newest 3 are kept), `settings-restore\` (settings brought from another PC, waiting for Stream Studio to open again; their keys are already encrypted for your Windows account) and `secrets.dat`: stream keys, the OBS password, your private publish key, your Twitch, Kick, YouTube and cloud-library sign-ins, and your Kick chat relay address and pairing key, encrypted with Windows DPAPI so only your Windows account can read them. Private web addresses in your scenes (like a Streamlabs widget's) are encrypted the same way. Kept when you uninstall or update. |
 | `%LOCALAPPDATA%\StreamStudioData` | The downloaded tools and video engine (`tools\`), the video engine's working files (`engine\`: plugin settings and the web page sources' cache), logs (`logs\`, with keys masked), the temporary copies Stream Studio converts before sending a file to your [cloud library](#keep-a-private-copy-in-your-own-cloud-library) (`runtime\cloud-convert`, deleted once sent), the password-locked settings copy while it's sent or brought here (`runtime\settings-transfer`, deleted straight after) and browser data. The video engine writes its own log, `engine-YYYYMMDD.log` (a new file every 10 MB, kept for 7 days). Kept when you update, so nothing downloads again; removed when you uninstall. |
-| `%LOCALAPPDATA%\StreamStudio` | The app itself. Replaced when you update and removed when you uninstall. |
+| `%LOCALAPPDATA%\StreamStudio` | The app itself and Velopack's downloaded update packages. Replaced or cleaned when you update, and removed when you uninstall. |
+| `%LOCALAPPDATA%\velopack` | Velopack's installer/update log. |
 | `C:\ProgramData\obs-studio-hook` | Game capture's helper files, shared with OBS and Streamlabs. Like OBS, Stream Studio only adds a newer copy there, and never deletes or downgrades anything. |
 
-- Your stream only goes to the platforms you turn on. Other network features include the one-time
-  tools download from GitHub (including OBS's video engine and game capture's files), the web pages
+- Your stream only goes to the platforms you turn on. Other network features include app update checks and
+  packages from GitHub when automatic updates are on, the one-time tools download from GitHub (including
+  OBS's video engine and game capture's files), the web pages
   your scenes show (like an alerts widget), the [video editor's](#record-streams-save-highlights-and-edit-in-reelforge)
   two optional extras (below) and, once you've typed your Twitch channel name, anonymous
   read-only Twitch chat with its emotes, only while the chat in Studio, the chat window over your game,
@@ -3638,8 +3642,19 @@ and makes a **draft** release. Nothing is public until the owner presses **Publi
 The run stops before it builds anything if the version doesn't match `Directory.Build.props`, if **Build and
 test** hasn't passed on that commit, or if the version's tag (like `v0.14.0`) already exists.
 
+The installed Windows app reads the Velopack `releases.*.json` files from this repository's public GitHub
+Releases feed. By default it checks when it opens and once every 24 hours, downloads the newest stable package
+in the background, then shows **Restart and update** at the top of the app. Nothing is installed until that
+button is pressed. **Settings → App → Download app updates automatically** turns the feed checks off; **Check now**
+still allows a manual check. Portable and development copies never use this update path. Keep the installer,
+portable zip, `.nupkg`, and `releases.*.json` assets together on every published release: GitHub, not a separate
+server, is the feed.
+
 A fork can use the same workflow: run `pwsh build/github-security.ps1 -Repo your-name/your-fork -Apply` once
-to set up its **release** approval (it also switches on the repository's other GitHub protections).
+to set up its **release** approval (it also switches on the repository's other GitHub protections). The
+workflow embeds that fork's repository as the update feed, so its installed app never follows the upstream
+feed. A local fork build can do the same with
+`pwsh build/package.ps1 -UpdateFeedUrl https://github.com/your-name/your-fork`.
 
 ### Managed deployment
 

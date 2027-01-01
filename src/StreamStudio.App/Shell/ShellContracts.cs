@@ -33,6 +33,9 @@ public interface IShellService
 
     /// <summary>Quits like <see cref="RequestQuit"/>, then opens Stream Studio again.</summary>
     void RequestRestart();
+
+    /// <summary>Quits for the updater, which waits for this process and then installs the downloaded release.</summary>
+    void RequestUpdateRestart();
 }
 
 public interface IShellNavigationRegistry

@@ -57,7 +57,7 @@ jobs:
         run: node --test (Get-ChildItem tests -Recurse -Filter *.test.mjs | Where-Object FullName -notmatch '\\(bin|obj)\\' | ForEach-Object FullName)
       - name: Build the installer
         if: github.event_name == 'workflow_dispatch' && inputs.package
-        run: ./build/package.ps1
+        run: ./build/package.ps1 -UpdateFeedUrl "https://github.com/$env:GITHUB_REPOSITORY"
       - name: Upload the installer
         if: github.event_name == 'workflow_dispatch' && inputs.package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

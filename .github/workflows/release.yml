@@ -97,7 +97,10 @@ jobs:
           SIGN_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           SIGN_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
         run: |
-          $packageArgs = @{ Version = $env:VERSION }
+          $packageArgs = @{
+              Version       = $env:VERSION
+              UpdateFeedUrl = "https://github.com/$env:GITHUB_REPOSITORY"
+          }
           if ($env:SIGN_ACCOUNT) {
             $file = Join-Path $env:RUNNER_TEMP 'signing.json'
             [ordered]@{
