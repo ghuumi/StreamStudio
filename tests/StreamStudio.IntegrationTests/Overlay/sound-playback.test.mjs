@@ -194,7 +194,7 @@ test('trim seeks before playback and stops at the selected end, without rewritin
   api.play('/original.mp3', .5, { startSeconds: 2, endSeconds: 4 }, () => results.push('end'), () => results.push('error'));
   const audio = audios[0];
   assert.equal(audio.src, '/original.mp3');
-  assert.equal(audio.volume, .5);
+  assert.equal(audio.volume, 1);
   assert.equal(audio.currentTime, 2);
   audio.emit('loadedmetadata');
   audio.currentTime = 3.9; tick();
@@ -204,6 +204,15 @@ test('trim seeks before playback and stops at the selected end, without rewritin
   assert.equal(audio.paused, true);
   audio.emit('ended');
   assert.deepEqual(results, ['end']);
+});
+
+test('recorded sound volume is applied by Web Audio at and below full scale', () => {
+  for (const level of [0, .25, 1, 1.75]) {
+    const { api, audios, nodes } = setup();
+    api.play('/recorded.wav', level);
+    assert.equal(audios[0].volume, 1);
+    assert.equal(nodes[1].gain.value, level);
+  }
 });
 
 test('anonymous CORS is set before assigning app preview and remote overlay sources, including boosted playback', () => {
@@ -221,7 +230,7 @@ test('anonymous CORS is set before assigning app preview and remote overlay sour
   assert.equal(nodes[3].audio, audios[1]);
   assert.equal(nodes[4].gain.value, 1.75);
   assert.equal(nodes[6].audio, audios[2]);
-  assert.equal(nodes[7].gain.value, 1);
+  assert.equal(nodes[7].gain.value, .5);
   assert.equal(nodes[7].to, ac.destination);
   assert.equal(nodes.length, 8);
 });
@@ -231,11 +240,11 @@ test('normal and boosted playback fade selected boundaries in the audio clock wi
     const { api, audios, nodes, ac } = setup();
     api.play('/original.wav', level, { startSeconds: 2, endSeconds: 4 });
     const audio = audios[0], gain = nodes[1].gain;
-    assert.equal(audio.volume, level > 1 ? 1 : level);
+    assert.equal(audio.volume, 1);
     assert.deepEqual(gain.events, [['set', 0, 8]]);
     audio.emit('loadedmetadata');
     audio.emit('playing');
-    const base = level > 1 ? level : 1;
+    const base = level;
     assert.deepEqual(gain.events.slice(1), [
       ['cancel', 8], ['set', 0, 8], ['ramp', base, 8.004],
       ['set', base, 9.996], ['ramp', 0, 10],
@@ -244,7 +253,7 @@ test('normal and boosted playback fade selected boundaries in the audio clock wi
     assert.equal(nodes[1].to, level > 1 ? nodes[2] : ac.destination);
     assert.equal(audio.src, '/original.wav');
     assert.equal(audio.currentTime, 2);
-    assert.equal(audio.volume, level > 1 ? 1 : level);
+    assert.equal(audio.volume, 1);
   }
 });
 
@@ -359,7 +368,8 @@ test('boost uses a gain and limiter, while ordinary volume and stop retain their
   assert.equal(nodes[2].to, ac.destination);
   assert.equal(ac.state, 'running');
   const ordinary = api.play('/loud.wav', .25, null);
-  assert.equal(audios[1].volume, .25);
+  assert.equal(audios[1].volume, 1);
+  assert.equal(nodes[4].gain.value, .25);
   ordinary.stop();
   assert.equal(audios[1].paused, true);
 });
