@@ -46,7 +46,7 @@
     if (url !== undefined && url !== null) { audio.src = url; }
     var range = bounds(trim);
     var level = Math.min(2, Math.max(0, number(volume, 1)));
-    var baseVolume = level > 1 ? 1 : level, gainLevel = level > 1 ? level : 1;
+    var baseVolume = level > 1 ? 1 : level, gainLevel = level;
     var ac, source, gain, limiter, timer, finished = false, ready = false, started = false, duration = Infinity;
     var handle = { audio: audio, stop: stop };
 
@@ -165,12 +165,15 @@
         }
         if (ac.state === 'suspended') { var resume = ac.resume(); if (resume && resume.catch) { resume.catch(function () { }); } }
         if (!gain.gain.cancelScheduledValues || !gain.gain.linearRampToValueAtTime) { throw new Error('Audio gain ramps are not available.'); }
+        // A media source's element volume is not a reliable volume stage once Web Audio owns it.
+        audio.volume = 1;
       }
     } catch (_) {
       if (source) { try { source.disconnect(); } catch (_) { } }
       if (gain) { try { gain.disconnect(); } catch (_) { } }
       if (limiter) { try { limiter.disconnect(); } catch (_) { } }
       source = gain = limiter = null;
+      audio.volume = baseVolume;
     }
     function listen(name, callback) { if (audio.addEventListener) { audio.addEventListener(name, callback); } else { audio['on' + name] = callback; } }
     listen('loadedmetadata', setStart);
