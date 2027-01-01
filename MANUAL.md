@@ -2139,7 +2139,15 @@ exactly what the overlay shows.
   click **Record** to make a sound yourself (see [Record a sound](#record-a-sound)), or click **My
   recordings** to use one you've recorded or brought in before (see [My recordings](#my-recordings)).
   Give each sound a name, emoji, volume and a key that works while you're live (see
-  [Sound keys](#sound-keys)). Use **+ New group** to name a group on a board, or **+ Subgroup**
+  [Sound keys](#sound-keys)). In **✏️ Edit**, add tags such as **Funny** or **Raid** and put each
+  tag in a tag group. Tag groups are shared by every board, so a group you make once is available
+  everywhere. The filter button on the board opens the groups; choose a tag, or choose its group to
+  choose every tag inside, and the board shows only sounds with at least one chosen tag. Sound groups
+  with no matching sound are hidden for the moment. Collapse a tag group to make the list easier to
+  scan, or click **Clear** to put the whole board back exactly as it was. Each board keeps its own
+  temporary filter while this page is open. The same tag filter is beside sound pickers on Alerts,
+  Goals, Timers and Sound rewards.
+  Use **+ New group** to name a sound group on a board, or **+ Subgroup**
   to make a group inside another, as far down as you like (for example, **Greetings** → **Tony
   Soprano** → **Sarcastic**). Group names must be different on the same board, even in different
   folders; capitals don't make them different. Drag a sound onto a group to move it, onto another
@@ -2370,7 +2378,12 @@ screen. To close it, click **×** in its top corner, **Close pop-out** on the **
 - Each sound is a button with its emoji, name, colour and key (**Not set** when it has none). Click it to
   play the sound, exactly like on the **Soundboard** page: on stream or only in your headphones, as
   **On stream** or **Only me** says. The button lights up for a moment. Right-click a sound, or focus it
-  and press the **Menu** key or **Shift+F10**, to open its editor in Stream Studio and adjust its trim or volume.
+  and press the **Menu** key or **Shift+F10**, to open its editor in Stream Studio and adjust its trim, volume
+  or tags. A sound also shows up to two tag names on its button.
+- The filter button above the board opens the same tag groups and tags as the main Soundboard page.
+  Choose one or more tags to show matching sounds; choosing a tag group chooses every tag in it.
+  Matching groups open automatically and groups with no matching sound are hidden. A filter is kept
+  separately for each board until the pop-out closes, and **Clear** restores the board's previous layout.
 - Drag a sound onto another group to move it, onto another sound to put it before that sound, or onto
   **Unassigned** to take it out of a group. Drag a group header onto another to reorder it, or open
   a group and drop a group inside it to nest it. The change appears on the **Soundboard** page too
@@ -3239,6 +3252,9 @@ app's `reelforge` folder; it uses headless Edge to import a recording offline an
   WPF drag-and-drop sends the same `StudioActions.MoveSound` and `SoundboardGroups.Move` operations used
   by the Blazor Soundboard page, so membership and order stay identical and one Undo restores either.
   `SoundGroup.ParentId` stores nested groups; the flat `Soundboard.Groups` list still stores each sibling's order.
+  `StudioState.SoundTagGroups` stores the global parent groups while each `SoundItem.Tags` keeps its own
+  `SoundTag` objects. `SoundTags` normalizes and matches both; the main page, shared Blazor pickers and
+  `SoundboardWindowModel` use the same any-selected-tag rule and keep each filter in memory only.
   Its timers are the window drag's,
   the 350 ms "playing" light after a click, and a once-a-second countdown while she's testing her keys.
   A click calls `IStudioEvents.PlaySound`, the same as the Soundboard page, so **On stream** and **Only me**

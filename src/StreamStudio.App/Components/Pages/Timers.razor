@@ -101,16 +101,20 @@
                             <label>Background colour <input class="ss-input color" type="color" value="@WidgetStyle.ColorFromCss(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithColor(timer.Style.Background, e.Value))" /></label>
                             <label>Background opacity <input class="ss-input" type="range" min="0" max="1" step="0.05" value="@WidgetStyle.OpacityFromCss(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithOpacity(timer.Style.Background, e.Value))" /></label>
                             <label class="ss-check"><input type="checkbox" checked="@WidgetStyle.IsNone(timer.Style.Background)" @onchange="e => _timers.Update(timer.Id, t => t.Style.Background = WidgetStyle.WithNone(e.Value, 0.55))" /> No background</label>
-                            <label>End sound
-                                <select class="ss-input" value="@SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId)" @onchange="e => PickSound(timer.Id, e)">
+                            <div class="sound-picker-field">
+                                <div class="sound-picker-heading">
+                                    <label for="@($"timer-sound-{timer.Id}")">End sound</label>
+                                    <SoundTagFilter @key="@("timer-filter-" + timer.Id)" Sounds="@AllSounds" SelectedKeys="@SoundTagFilter(timer.Id)" SelectedKeysChanged="keys => SetSoundTagFilter(timer.Id, keys)" MenuLabel="@($"Sound filters for {timer.Label}")" />
+                                </div>
+                                <select id="@($"timer-sound-{timer.Id}")" class="ss-input" value="@SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId)" @onchange="e => PickSound(timer.Id, e.Value?.ToString())">
                                     <option value="">No sound</option>
-                                    @if (SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                    @if (SoundSelection.Value(timer.EndSoundId, timer.EndSoundMediaId) is { } chosen && !SoundSelection.HasOption(FilteredSounds(timer.Id), chosen))
                                     {
-                                        <option value="@chosen">Your sound</option>
+                                        <option value="@chosen">@(SoundSelection.Find(AllSounds, chosen)?.Name ?? "Your sound")</option>
                                     }
-                                    @foreach (var sound in Sounds) { <option value="@sound.Id">@sound.Name</option> }
+                                    @foreach (var sound in FilteredSounds(timer.Id)) { <option value="@sound.Id">@sound.Name</option> }
                                 </select>
-                            </label>
+                            </div>
                         </div>
                         <div class="ss-row compact-row">
                             <label class="ss-check"><input type="checkbox" checked="@timer.Visible" @onchange="e => _timers.Update(timer.Id, t => t.Visible = FormValues.Checked(e.Value))" /> Show on stream</label>
@@ -143,9 +147,17 @@
     private ITimer? _tick;
     private string? _pageProblem;
     private readonly Dictionary<string, string> _problems = [];
+    private readonly Dictionary<string, HashSet<string>> _soundTagFilters = [];
 
     private IReadOnlyList<StreamTimer> TimerItems => Studio.Current.Timers;
-    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId));
+    private IReadOnlyList<SoundItem> AllSounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId)).ToArray();
+    private IReadOnlyList<SoundItem> FilteredSounds(string timerId) => SoundTags.Filter(AllSounds, SoundTagFilter(timerId));
+    private IReadOnlyCollection<string> SoundTagFilter(string timerId) => _soundTagFilters.TryGetValue(timerId, out var selected) ? selected : [];
+    private void SetSoundTagFilter(string timerId, IReadOnlyCollection<string> selected)
+    {
+        if (selected.Count == 0) _soundTagFilters.Remove(timerId);
+        else _soundTagFilters[timerId] = selected.ToHashSet(StringComparer.Ordinal);
+    }
 
     protected override void OnInitialized()
     {
@@ -183,16 +195,15 @@
 
     private void TestEndSound(string? soundId, string? mediaId)
     {
-        var sound = SoundSelection.Preview(Sounds, soundId, mediaId);
+        var sound = SoundSelection.Preview(AllSounds, soundId, mediaId);
         if (sound is not null) StudioEvents.PreviewSound(sound.Id); else _pageProblem = string.IsNullOrWhiteSpace(mediaId) ? "Choose a sound first." : "Imported timer sounds play on stream when the timer ends.";
     }
 
-    private void PickSound(string id, ChangeEventArgs e)
+    private void PickSound(string id, string? value)
     {
-        var value = FormValues.EmptyToNull(e.Value);
         _timers.Update(id, t =>
         {
-            var choice = SoundSelection.Pick(Sounds, value, t.EndSoundId, t.EndSoundMediaId, t.EndSoundTrim);
+            var choice = SoundSelection.Pick(AllSounds, value, t.EndSoundId, t.EndSoundMediaId, t.EndSoundTrim);
             t.EndSoundMediaId = choice.MediaId;
             t.EndSoundId = choice.SoundId;
             t.EndSoundTrim = choice.Trim;

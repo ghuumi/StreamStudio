@@ -25,6 +25,102 @@ public sealed class SoundSelectionTests
     private static readonly string Imported = MediaIds.New(".mp3");
 
     [Fact]
+    public async Task Tag_filter_marks_partial_groups_and_updates_after_group_toggle_and_parameter_changes()
+    {
+        var studio = new InMemoryStudio(new StudioState
+        {
+            SoundTagGroups = [new SoundTagGroup { Id = "mood", Name = "Mood" }],
+        });
+        var sounds = new[]
+        {
+            new SoundItem { Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }, new SoundTag { GroupId = "mood", Name = "Loud" }] },
+        };
+        var filter = new SoundTagFilter { Sounds = sounds, SelectedKeys = [SoundTags.Key("mood", "Funny")] };
+        Inject(filter, "Studio", studio);
+        Call(filter, "OnParametersSet");
+
+        Assert.Equal(("false", "true"), GroupCheckbox(filter));
+        var group = SoundTags.Choices(studio.Current, sounds).Single();
+        await (Task)Call(filter, "ToggleGroupAsync", group)!;
+        Assert.Equal(("true", "false"), GroupCheckbox(filter));
+
+        filter.SelectedKeys = [];
+        Call(filter, "OnParametersSet");
+        Assert.Equal(("false", "false"), GroupCheckbox(filter));
+
+        filter.SelectedKeys = [SoundTags.Key("mood", "Loud")];
+        Call(filter, "OnParametersSet");
+        Assert.Equal(("false", "true"), GroupCheckbox(filter));
+
+        filter.SelectedKeys = [SoundTags.Key("mood", "Removed")];
+        Call(filter, "OnParametersSet");
+        Assert.Empty((IReadOnlyCollection<string>)FieldValue(filter, "_selected"));
+        Assert.Equal([], (IReadOnlyCollection<string>?)FieldValue(filter, "_pendingSelection"));
+    }
+
+    [Fact]
+    public async Task Reward_editor_watches_studio_and_prunes_a_stale_tag_selection()
+    {
+        var mood = new SoundTagGroup { Id = "mood", Name = "Mood" };
+        var first = new SoundItem
+        {
+            Id = "first",
+            Name = "First",
+            MediaId = Media,
+            Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }],
+        };
+        var second = new SoundItem
+        {
+            Id = "second",
+            Name = "Second",
+            MediaId = Media,
+            Tags = [new SoundTag { GroupId = "mood", Name = "Loud" }],
+        };
+        var studio = new InMemoryStudio(new StudioState
+        {
+            SoundTagGroups = [mood],
+            Soundboards = [new SoundboardModel { Sounds = [first, second] }],
+            Goals = [new Goal { Id = "goal", CelebrationSoundMediaId = Media }],
+            Timers = [new StreamTimer { Id = "timer", EndSoundMediaId = Media }],
+            Alerts = new AlertSettings { Rules = [.. AlertCatalog.All.Select(i => AlertCatalog.NewRule(i.Kind))] },
+        });
+        var page = new SoundRewards();
+        Inject(page, "Studio", studio);
+        Inject(page, "Rewards", new FakeRewards());
+        Inject(page, "Account", Stub<ITwitchAccount>(
+            ("Status", new TwitchAccountStatus(ChannelConnection.Connected, "viewer")),
+            ("Scopes", new HashSet<string> { TwitchScopes.ManageRedemptions, TwitchScopes.Redemptions })));
+        Inject(page, "Listening", Stub<ITwitchAlerts>());
+        Inject(page, "Overlay", Stub<IOverlayInfo>(("ObsClientCount", 1)));
+        Inject(page, "Media", Stub<IMediaLibrary>());
+
+        await (Task)typeof(SoundRewards).GetMethod("OnInitializedAsync", Private)!.Invoke(page, [])!;
+        Assert.True(studio.HasListeners);
+        studio.Current.Alerts.SoundRewardsEnabled = true;
+        Field(page, "_editing", true);
+        Call(page, "SetSoundTagFilter", (IReadOnlyCollection<string>)new[] { SoundTags.Key("mood", "Funny") });
+
+        var before = Select(page);
+        Assert.Equal(["", "first"], before.Options.Select(o => o.Value));
+
+        studio.Current.Soundboards[0].Sounds.RemoveAll(sound => sound.Id == "first");
+        studio.Current.SoundTagGroups.Clear();
+
+        var after = Select(page);
+        Assert.Equal(["", "second"], after.Options.Select(o => o.Value));
+
+        var filter = new SoundTagFilter
+        {
+            Sounds = studio.Current.Soundboards.SelectMany(board => board.Sounds).ToArray(),
+            SelectedKeys = [SoundTags.Key("mood", "Funny")],
+        };
+        Inject(filter, "Studio", studio);
+        Call(filter, "OnParametersSet");
+        Assert.Empty((IReadOnlyCollection<string>)FieldValue(filter, "_selected"));
+        Assert.Equal([], (IReadOnlyCollection<string>?)FieldValue(filter, "_pendingSelection"));
+    }
+
+    [Fact]
     public void Options_keep_button_ids_and_restore_linked_or_media_only_choices()
     {
         var sounds = Sounds();
@@ -222,6 +318,25 @@ public sealed class SoundSelectionTests
     private sealed record Option(string? Value, string Label);
     private sealed record SelectView(string? Value, Option[] Options, Func<string, Task> Change);
 
+    private static (string Checked, string Indeterminate) GroupCheckbox(ComponentBase component)
+    {
+        using var builder = new RenderTreeBuilder();
+        typeof(ComponentBase).GetMethod("BuildRenderTree", Private)!.Invoke(component, [builder]);
+        var frames = builder.GetFrames();
+        for (var i = 0; i < frames.Count; i++)
+        {
+            var frame = frames.Array[i];
+            if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "input") continue;
+            var attributes = new Dictionary<string, object?>();
+            for (var j = i + 1; j < frames.Count && frames.Array[j].FrameType == RenderTreeFrameType.Attribute; j++)
+                attributes[frames.Array[j].AttributeName] = frames.Array[j].AttributeValue;
+            if (!attributes.TryGetValue("data-indeterminate", out var mixed)) continue;
+            Assert.False(attributes.ContainsKey("aria-checked"));
+            return (attributes.GetValueOrDefault("checked") is true ? "true" : "false", Assert.IsType<string>(mixed));
+        }
+        throw new InvalidOperationException("No group checkbox was rendered.");
+    }
+
     private static SelectView Select(ComponentBase component)
     {
         using var builder = new RenderTreeBuilder();
@@ -271,6 +386,7 @@ public sealed class SoundSelectionTests
 
     private static void Inject(object target, string property, object value) => target.GetType().GetProperty(property, Private)!.SetValue(target, value);
     private static void Field(object target, string name, object value) => target.GetType().GetField(name, Private)!.SetValue(target, value);
+    private static object? FieldValue(object target, string name) => target.GetType().GetField(name, Private)!.GetValue(target);
     private static object? Call(object target, string method, params object?[] args) => target.GetType().GetMethod(method, Private)!.Invoke(target, args);
 
     public class Proxy : DispatchProxy

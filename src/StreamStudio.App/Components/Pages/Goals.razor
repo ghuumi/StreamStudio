@@ -106,19 +106,23 @@
                                 <EnumSelect TEnum="GoalStyle" Value="goal.Style" ValueChanged="style => _goals.Update(goal.Id, g => g.Style = style)" />
                             </label>
                             <label>Colour <input class="ss-input color" type="color" value="@goal.Color" @onchange="e => _goals.Update(goal.Id, g => g.Color = FormValues.Text(e.Value, g.Color))" /></label>
-                            <label>Celebration sound
-                                <select class="ss-input" value="@SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId)" @onchange="e => PickSound(goal.Id, e)">
+                            <div class="sound-picker-field">
+                                <div class="sound-picker-heading">
+                                    <label for="@($"goal-sound-{goal.Id}")">Celebration sound</label>
+                                    <SoundTagFilter @key="@("goal-filter-" + goal.Id)" Sounds="@AllSounds" SelectedKeys="@SoundTagFilter(goal.Id)" SelectedKeysChanged="keys => SetSoundTagFilter(goal.Id, keys)" MenuLabel="@($"Sound filters for {goal.Title}")" />
+                                </div>
+                                <select id="@($"goal-sound-{goal.Id}")" class="ss-input" value="@SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId)" @onchange="e => PickSound(goal.Id, e.Value?.ToString())">
                                     <option value="">No sound</option>
-                                    @if (SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                    @if (SoundSelection.Value(goal.CelebrationSoundId, goal.CelebrationSoundMediaId) is { } chosen && !SoundSelection.HasOption(FilteredSounds(goal.Id), chosen))
                                     {
-                                        <option value="@chosen">Your sound</option>
+                                        <option value="@chosen">@(SoundSelection.Find(AllSounds, chosen)?.Name ?? "Your sound")</option>
                                     }
-                                    @foreach (var sound in Sounds)
+                                    @foreach (var sound in FilteredSounds(goal.Id))
                                     {
                                         <option value="@sound.Id">@sound.Name</option>
                                     }
                                 </select>
-                            </label>
+                            </div>
                         </div>
 
                         <StickerTriggerPicker Label="Show stickers when it's reached" Value="@goal.CelebrationStickers" ValueChanged="v => _goals.Update(goal.Id, g => g.CelebrationStickers = v)" />
@@ -149,9 +153,17 @@
     private readonly Dictionary<string, double> _amounts = [];
     private readonly Dictionary<string, double> _setValues = [];
     private readonly Dictionary<string, string> _problems = [];
+    private readonly Dictionary<string, HashSet<string>> _soundTagFilters = [];
 
     private IReadOnlyList<Goal> GoalItems => Studio.Current.Goals;
-    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId));
+    private IReadOnlyList<SoundItem> AllSounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => !string.IsNullOrWhiteSpace(s.MediaId)).ToArray();
+    private IReadOnlyList<SoundItem> FilteredSounds(string goalId) => SoundTags.Filter(AllSounds, SoundTagFilter(goalId));
+    private IReadOnlyCollection<string> SoundTagFilter(string goalId) => _soundTagFilters.TryGetValue(goalId, out var selected) ? selected : [];
+    private void SetSoundTagFilter(string goalId, IReadOnlyCollection<string> selected)
+    {
+        if (selected.Count == 0) _soundTagFilters.Remove(goalId);
+        else _soundTagFilters[goalId] = selected.ToHashSet(StringComparer.Ordinal);
+    }
 
     protected override void OnInitialized()
     {
@@ -174,12 +186,11 @@
         Studio.Update(StudioAreas.Goals, state => StudioActions.ResetGoal(state, id), HistoryWords.Reset(old.Title));
     }
 
-    private void PickSound(string id, ChangeEventArgs e)
+    private void PickSound(string id, string? value)
     {
-        var value = FormValues.EmptyToNull(e.Value);
         _goals.Update(id, g =>
         {
-            var choice = SoundSelection.Pick(Sounds, value, g.CelebrationSoundId, g.CelebrationSoundMediaId, g.CelebrationSoundTrim);
+            var choice = SoundSelection.Pick(AllSounds, value, g.CelebrationSoundId, g.CelebrationSoundMediaId, g.CelebrationSoundTrim);
             g.CelebrationSoundMediaId = choice.MediaId;
             g.CelebrationSoundId = choice.SoundId;
             g.CelebrationSoundTrim = choice.Trim;

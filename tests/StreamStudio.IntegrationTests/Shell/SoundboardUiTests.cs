@@ -228,6 +228,134 @@ public sealed class SoundboardUiTests
     }
 
     [Fact]
+    public void The_pop_out_filters_by_tag_and_restores_every_sound_when_cleared()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var state = new StudioState
+            {
+                SoundTagGroups = [new SoundTagGroup { Id = "mood", Name = "Mood" }],
+                Soundboards =
+                [
+                    new Soundboard
+                    {
+                        Id = "b",
+                        Groups = [new SoundGroup { Id = "funny", Name = "Funny" }, new SoundGroup { Id = "loud", Name = "Loud" }],
+                        Sounds =
+                        [
+                            new SoundItem { Id = "air", Name = "Air horn", GroupId = "funny", Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }] },
+                            new SoundItem { Id = "clap", Name = "Clap", GroupId = "loud", Tags = [new SoundTag { GroupId = "mood", Name = "Loud" }] },
+                            new SoundItem { Id = "loose", Name = "Loose", Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }] },
+                        ],
+                    },
+                ],
+            };
+            var studio = new InMemoryStudio(state);
+            using var model = new SoundboardWindowModel(studio, new NoEvents(), new InMemorySettings(), new NoKeys(), new NoRecorder(), new NoMedia(), TimeProvider.System, NullLogger.Instance);
+            var window = new GameSoundboardWindow(model, new InMemorySettings(), NullLogger.Instance);
+            typeof(GameSoundboardWindow).GetField("_unassignedOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false);
+            var render = typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!;
+            render.Invoke(window, null);
+
+            var filter = Assert.IsType<Button>(window.FindName("FilterButton"));
+            Assert.True(filter.IsEnabled);
+            AssertKeyboardFocusable(filter);
+            var expander = Assert.IsType<Expander>(Assert.Single(Assert.IsType<StackPanel>(window.FindName("TagFilterGroups")).Children));
+            AssertKeyboardFocusable(expander);
+            var groupCheck = Assert.IsType<CheckBox>(expander.Header);
+            AssertKeyboardFocusable(groupCheck);
+            var tags = Assert.IsType<StackPanel>(expander.Content);
+            Assert.Equal(2, tags.Children.Count);
+            Assert.All(tags.Children.Cast<UIElement>(), tag => AssertKeyboardFocusable(Assert.IsType<CheckBox>(tag)));
+
+            Assert.True(model.SetTagFilter([SoundTags.Key("mood", "Funny")]));
+            render.Invoke(window, null);
+            Assert.Equal(["Air horn", "Loose"], window.SoundButtonsShowing.Select(b => AutomationProperties.GetName(b)));
+            Assert.Single(window.GroupHeadersShowing);
+            AssertKeyboardFocusable(filter);
+
+            var unassigned = Assert.IsType<Button>(Assert.IsType<StackPanel>(window.FindName("SoundGroups")).Children
+                .OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("Unassigned,", StringComparison.Ordinal)));
+            Assert.StartsWith("▾ ", Assert.IsType<string>(unassigned.Content));
+            window.GroupHeadersShowing[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var recordGroup = typeof(GameSoundboardWindow).GetField("_recordGroupId", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.Equal("funny", recordGroup.GetValue(window));
+            unassigned = Assert.IsType<StackPanel>(window.FindName("SoundGroups")).Children
+                .OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("Unassigned,", StringComparison.Ordinal));
+            unassigned.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(recordGroup.GetValue(window));
+            render.Invoke(window, null);
+            Assert.Equal(["Air horn", "Loose"], window.SoundButtonsShowing.Select(b => AutomationProperties.GetName(b)));
+
+            expander = Assert.IsType<Expander>(Assert.IsType<StackPanel>(window.FindName("TagFilterGroups")).Children[0]);
+            groupCheck = Assert.IsType<CheckBox>(expander.Header);
+            Assert.True(groupCheck.IsChecked is null);
+            groupCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            render.Invoke(window, null);
+            Assert.Equal([SoundTags.Key("mood", "Funny"), SoundTags.Key("mood", "Loud")], model.View.SelectedTagKeys);
+            Assert.Equal(["Air horn", "Clap", "Loose"], window.SoundButtonsShowing.Select(b => AutomationProperties.GetName(b)));
+            Assert.Equal(2, window.GroupHeadersShowing.Count);
+
+            Assert.False(model.SetTagFilter([SoundTags.Key("mood", "Funny"), SoundTags.Key("mood", "Loud")]));
+            Assert.Equal(["Air horn", "Clap", "Loose"], window.SoundButtonsShowing.Select(b => AutomationProperties.GetName(b)));
+            Assert.Equal(2, window.GroupHeadersShowing.Count);
+
+            var clear = Assert.IsType<Button>(window.FindName("ClearTagFilterButton"));
+            Assert.True(clear.IsEnabled);
+            AssertKeyboardFocusable(clear);
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            render.Invoke(window, null);
+            Assert.Equal(["air", "clap", "loose"], model.View.Sounds.Select(s => s.Id));
+            Assert.Empty(window.SoundButtonsShowing);
+            Assert.Equal(2, window.GroupHeadersShowing.Count);
+            window.Close();
+        });
+    }
+
+    private static void AssertKeyboardFocusable(Control control)
+    {
+        Assert.True(control.Focusable);
+        Assert.True(control.IsTabStop);
+    }
+
+    [Fact]
+    public void Filter_matching_every_sound_opens_groups_and_clear_restores_them()
+    {
+        using var thread = new UiThread();
+        thread.Run(() =>
+        {
+            var studio = new InMemoryStudio(new StudioState
+            {
+                SoundTagGroups = [new SoundTagGroup { Id = "mood", Name = "Mood" }],
+                Soundboards =
+                [
+                    new Soundboard
+                    {
+                        Id = "b",
+                        Groups = [new SoundGroup { Id = "g", Name = "Group" }],
+                        Sounds = [new SoundItem { Id = "s", Name = "Sound", GroupId = "g", Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }] }],
+                    },
+                ],
+            });
+            using var model = new SoundboardWindowModel(studio, new NoEvents(), new InMemorySettings(), new NoKeys(), new NoRecorder(), new NoMedia(), TimeProvider.System, NullLogger.Instance);
+            var window = new GameSoundboardWindow(model, new InMemorySettings(), NullLogger.Instance);
+            var render = typeof(GameSoundboardWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!;
+            render.Invoke(window, null);
+            Assert.Empty(window.SoundButtonsShowing);
+
+            Assert.True(model.SetTagFilter([SoundTags.Key("mood", "Funny")]));
+            render.Invoke(window, null);
+            Assert.Single(window.SoundButtonsShowing);
+
+            Assert.True(model.SetTagFilter([]));
+            render.Invoke(window, null);
+            Assert.Empty(window.SoundButtonsShowing);
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void Focused_sound_buttons_edit_from_the_menu_key_or_shift_f10_without_playing_and_video_is_separate()
     {
         using var thread = new UiThread();

@@ -28,6 +28,7 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly Dictionary<string, HashSet<string>> _tagFilters = new(StringComparer.Ordinal);
     private SoundboardWindowView _view;
     private string? _boardId;
     private bool _disposed;
@@ -245,7 +246,47 @@ public sealed class SoundboardWindowModel : IDisposable, INotifyChanged
         return true;
     }
 
-    private SoundboardWindowView Build() => SoundboardWindowPresenter.View(_studio.Current, _boardId, _keys.State, _time.GetUtcNow(), _recorder.IsOpen, _video?.Status);
+    /// <summary>Temporarily shows only sounds with any selected tag on the board that's open.</summary>
+    public bool SetTagFilter(IEnumerable<string>? selectedKeys)
+    {
+        string? boardId;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            boardId = _view.BoardId;
+        }
+
+        if (boardId is null || _studio.Current.Soundboards.FirstOrDefault(b => b.Id == boardId) is not { } board) return false;
+        var available = SoundTags.Choices(_studio.Current, board.Sounds)
+            .SelectMany(g => g.Tags)
+            .Select(t => t.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var selected = (selectedKeys ?? []).Where(available.Contains).ToHashSet(StringComparer.Ordinal);
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            if (_tagFilters.TryGetValue(boardId, out var previous) && previous.SetEquals(selected)) return false;
+            if (selected.Count == 0) _tagFilters.Remove(boardId);
+            else _tagFilters[boardId] = selected;
+        }
+
+        return Refresh();
+    }
+
+    private SoundboardWindowView Build()
+    {
+        var state = _studio.Current;
+        var board = SoundboardWindowPresenter.PickBoard(state, _boardId);
+        IEnumerable<string> selected = Array.Empty<string>();
+        if (board is not null && _tagFilters.TryGetValue(board.Id, out var keys))
+        {
+            var available = SoundTags.Choices(state, board.Sounds).SelectMany(g => g.Tags).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            keys.IntersectWith(available);
+            if (keys.Count == 0) _tagFilters.Remove(board.Id);
+            else selected = keys;
+        }
+        return SoundboardWindowPresenter.View(state, board?.Id ?? _boardId, _keys.State, _time.GetUtcNow(), _recorder.IsOpen, _video?.Status, selected);
+    }
 
     private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
     {

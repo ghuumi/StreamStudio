@@ -121,6 +121,7 @@ public sealed class StudioState
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public List<Soundboard> Soundboards { get; set; } = [];
+    public List<SoundTagGroup> SoundTagGroups { get; set; } = [];
 
     /// <summary>True: sounds play on stream (OBS browser source). False: preview only, in the app (your headphones).</summary>
     public bool SoundsOnStream { get; set; } = true;
@@ -198,6 +199,20 @@ public sealed class SoundGroup : IStudioItem
     public string? ParentId { get; set; }
 }
 
+/// <summary>A tag group shared by every soundboard. A sound tag keeps this group id as its parent.</summary>
+public sealed class SoundTagGroup : IStudioItem
+{
+    public string Id { get; set; } = StudioIds.New();
+    public string Name { get; set; } = "Tag group";
+}
+
+/// <summary>One tag stored directly on a sound. Its parent group is shared across all boards.</summary>
+public sealed class SoundTag
+{
+    public string Name { get; set; } = "";
+    public string GroupId { get; set; } = "";
+}
+
 public sealed class SoundItem : IStudioItem
 {
     public string Id { get; set; } = StudioIds.New();
@@ -205,6 +220,7 @@ public sealed class SoundItem : IStudioItem
     public string? Emoji { get; set; }
     public string Color { get; set; } = "#7C3AED";
     public string? GroupId { get; set; }
+    public List<SoundTag> Tags { get; set; } = [];
 
     /// <summary>File name in the media library (see <see cref="Storage.MediaIds"/>).</summary>
     public string MediaId { get; set; } = "";

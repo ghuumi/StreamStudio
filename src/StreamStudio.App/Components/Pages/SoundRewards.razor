@@ -115,19 +115,23 @@
                         <label>Point cost <input class="ss-input" type="number" min="1" max="1000000000" @bind="_cost" /></label>
                         <label>Cooldown in seconds (0 for none) <input class="ss-input" type="number" min="0" @bind="_cooldown" /></label>
                         <label>Volume <input type="range" min="0" max="1" step="0.05" @bind="_volume" /> @Math.Round(_volume * 100)%</label>
-                        <label>Sound
-                            <select class="ss-input" value="@(SoundSelection.Value(_soundId, _soundMediaId) ?? string.Empty)" @onchange="PickSound">
+                        <div class="sound-picker-field">
+                            <div class="sound-picker-heading">
+                                <label for="reward-sound-choice">Sound</label>
+                                <SoundTagFilter Sounds="@AllSounds" SelectedKeys="@_soundTagFilter" SelectedKeysChanged="SetSoundTagFilter" MenuLabel="Reward sound filters" />
+                            </div>
+                            <select id="reward-sound-choice" class="ss-input" value="@(SoundSelection.Value(_soundId, _soundMediaId) ?? string.Empty)" @onchange="e => PickSound(e.Value?.ToString())">
                                 <option value="">Choose a sound</option>
-                                @if (SoundSelection.Value(_soundId, _soundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                                @if (SoundSelection.Value(_soundId, _soundMediaId) is { } chosen && !SoundSelection.HasOption(FilteredSounds, chosen))
                                 {
-                                    <option value="@chosen">@(_soundName ?? "Your sound")</option>
+                                    <option value="@chosen">@(_soundName ?? SoundSelection.Find(AllSounds, chosen)?.Name ?? "Your sound")</option>
                                 }
-                                @foreach (var sound in Sounds)
+                                @foreach (var sound in FilteredSounds)
                                 {
                                     <option value="@sound.Id">@sound.Name</option>
                                 }
                             </select>
-                        </label>
+                        </div>
                     </div>
                     <DropZone ZoneId="reward-sound" Title="Add a sound" Hint="MP3, WAV, or OGG up to 20 MB." Emoji="🎵" BrowseText="Choose sound" PickerTitle="Choose a reward sound" PickerFilter="Audio (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="false" Compact="true" Recordable="true" OnFiles="@(paths => ImportSound(paths))" OnRecording="@(sound => ImportSound([sound.OriginalFilePath ?? sound.FilePath], sound.Trim, sound.Name))" />
                     <p class="ss-muted">The sound plays without a popup. It replaces the general channel point alert for this reward.</p>
@@ -159,11 +163,19 @@
     private double _volume = 0.8;
     private StickerTrigger? _stickers;
     private string? _accountKey, _loadedAccountKey;
+    private readonly HashSet<string> _soundTagFilter = new(StringComparer.Ordinal);
     private bool Enabled => Studio.Current.Alerts.SoundRewardsEnabled;
-    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
+    private IReadOnlyList<SoundItem> AllSounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId)).ToArray();
+    private IReadOnlyList<SoundItem> FilteredSounds => SoundTags.Filter(AllSounds, _soundTagFilter);
+    private void SetSoundTagFilter(IReadOnlyCollection<string> selected)
+    {
+        _soundTagFilter.Clear();
+        _soundTagFilter.UnionWith(selected);
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        Watch(Studio);
         Listen(Account, Changed);
         Listen(Listening, Changed);
         Listen(Overlay, Changed);
@@ -241,9 +253,9 @@
         }, HistoryWords.ChangedStickersRewardShows);
     }
 
-    private void PickSound(ChangeEventArgs e)
+    private void PickSound(string? value)
     {
-        var choice = SoundSelection.Pick(Sounds, FormValues.EmptyToNull(e.Value), _soundId, _soundMediaId, _soundTrim, _soundName);
+        var choice = SoundSelection.Pick(AllSounds, value, _soundId, _soundMediaId, _soundTrim, _soundName);
         _soundMediaId = choice.MediaId ?? "";
         _soundId = choice.SoundId;
         _soundTrim = choice.Trim;
@@ -268,7 +280,7 @@
         _busy = true;
         try
         {
-            var soundName = SoundSelection.Find(Sounds, _soundId)?.Name ?? _soundName;
+            var soundName = SoundSelection.Find(AllSounds, _soundId)?.Name ?? _soundName;
             var result = _editId is null
                 ? await Rewards.CreateAsync(_name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim)
                 : await Rewards.UpdateAsync(_editId, _name, _cost, _cooldown == 0 ? null : _cooldown, _soundMediaId, soundName, _volume, _soundId, _soundTrim);

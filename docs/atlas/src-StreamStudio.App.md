@@ -183,6 +183,8 @@
 | [RecordingsPicker.razor.css](../../src/StreamStudio.App/Components/Shared/RecordingsPicker.razor.css) | Scoped styles for RecordingsPicker.razor. |
 | [SecretField.razor](../../src/StreamStudio.App/Components/Shared/SecretField.razor) | Blazor component or shared Razor directives. An input for a secret (stream key, password). Hidden by default, with Show/Hide and Paste buttons. ValueChanged fires on every edit and on Paste; the page decides when to save. Uses IClipboardService. |
 | [SoundSelection.cs](../../src/StreamStudio.App/Components/Shared/SoundSelection.cs) | Soundboard options use button IDs; media IDs are kept only for legacy or imported choices. Declares SoundSelection, SoundChoice. |
+| [SoundTagFilter.razor](../../src/StreamStudio.App/Components/Shared/SoundTagFilter.razor) | Blazor component or shared Razor directives. Uses IStudioService, IJSRuntime. |
+| [SoundTagFilter.razor.css](../../src/StreamStudio.App/Components/Shared/SoundTagFilter.razor.css) | Scoped styles for SoundTagFilter.razor. |
 | [SoundTrimEditor.razor](../../src/StreamStudio.App/Components/Shared/SoundTrimEditor.razor) | Blazor component or shared Razor directives. Uses IJSRuntime, ILogger&lt;SoundTrimEditor&gt;. |
 | [SoundTrimEditor.razor.css](../../src/StreamStudio.App/Components/Shared/SoundTrimEditor.razor.css) | Scoped styles for SoundTrimEditor.razor. |
 | [StatusChip.razor](../../src/StreamStudio.App/Components/Shared/StatusChip.razor) | Blazor component or shared Razor directives. A small coloured status label ("Live", "Retrying", "Ready", ...). Colour is never the only signal: the text always says the state too. |
@@ -384,6 +386,7 @@
 | [popover-menu.js](../../src/StreamStudio.App/wwwroot/js/popover-menu.js) | A small menu in the browser's top layer (popover="auto"). It opens at a point or under a button, keeps itself inside the window, moves focus with the arrow keys and gives focus back to where it was when it closes. |
 | [shallot-prompter.js](../../src/StreamStudio.App/wwwroot/js/shallot-prompter.js) | Start with: attach; play; pause. |
 | [shell.js](../../src/StreamStudio.App/wwwroot/js/shell.js) | Connects browser events such as file drops to the native WebView host. |
+| [sound-tag-filter.js](../../src/StreamStudio.App/wwwroot/js/sound-tag-filter.js) | Start with: sync; detach; placeMenu. |
 | [soundboard-drag.js](../../src/StreamStudio.App/wwwroot/js/soundboard-drag.js) | Pointer-driven Soundboard dragging: lifts a visual copy, follows the pointer across the app, and settles or returns it. |
 | [stage-editor.js](../../src/StreamStudio.App/wwwroot/js/stage-editor.js) | Start with: attach; detach; setItems. |
 | [sticker-maker.js](../../src/StreamStudio.App/wwwroot/js/sticker-maker.js) | The sticker and emote maker: crop a picture, optionally clear its background and shape it, then export PNGs. One editor per page. Everything stays on this PC; pictures never leave the app. |

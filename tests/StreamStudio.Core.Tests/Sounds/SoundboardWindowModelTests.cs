@@ -50,6 +50,39 @@ public sealed class SoundboardWindowModelTests
     }
 
     [Fact]
+    public void Tag_filters_are_temporary_and_kept_separately_for_each_board()
+    {
+        _studio.Current.SoundTagGroups = [new SoundTagGroup { Id = "mood", Name = "Mood" }];
+        _studio.Current.Soundboards[0].Sounds[0].Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }];
+        _studio.Current.Soundboards[0].Sounds[1].Tags = [new SoundTag { GroupId = "mood", Name = "Loud" }];
+        _studio.Current.Soundboards[1].Sounds[0].Tags = [new SoundTag { GroupId = "mood", Name = "Raid" }];
+        using var model = NewModel();
+        var funny = SoundTags.Key("mood", "Funny");
+        var raid = SoundTags.Key("mood", "Raid");
+
+        Assert.True(model.SetTagFilter([funny]));
+        Assert.Equal(["s1"], model.View.Sounds.Select(s => s.Id));
+        Assert.Equal([funny], model.View.SelectedTagKeys);
+        Assert.False(model.SetTagFilter([funny]));
+
+        model.SelectBoard("b2");
+        Assert.Equal(["s3"], model.View.Sounds.Select(s => s.Id));
+        Assert.Empty(model.View.SelectedTagKeys);
+        Assert.True(model.SetTagFilter([raid]));
+
+        model.SelectBoard("b1");
+        Assert.Equal(["s1"], model.View.Sounds.Select(s => s.Id));
+        Assert.Equal([funny], model.View.SelectedTagKeys);
+        Assert.True(model.SetTagFilter([]));
+        Assert.Equal(["s1", "s2"], model.View.Sounds.Select(s => s.Id));
+        Assert.Empty(model.View.SelectedTagKeys);
+
+        model.SelectBoard("b2");
+        Assert.Equal(["s3"], model.View.Sounds.Select(s => s.Id));
+        Assert.Equal([raid], model.View.SelectedTagKeys);
+    }
+
+    [Fact]
     public void A_board_she_has_deleted_since_falls_back_to_her_first_board()
     {
         _settings.Update(s => s.SoundboardWindow.BoardId = "deleted");
