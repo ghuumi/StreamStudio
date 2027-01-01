@@ -260,14 +260,20 @@ public sealed class SoundboardUiTests
 
             var filter = Assert.IsType<Button>(window.FindName("FilterButton"));
             Assert.True(filter.IsEnabled);
-            Assert.Single(Assert.IsType<StackPanel>(window.FindName("TagFilterGroups")).Children);
-            var expander = Assert.IsType<Expander>(Assert.IsType<StackPanel>(window.FindName("TagFilterGroups")).Children[0]);
+            AssertKeyboardFocusable(filter);
+            var expander = Assert.IsType<Expander>(Assert.Single(Assert.IsType<StackPanel>(window.FindName("TagFilterGroups")).Children));
+            AssertKeyboardFocusable(expander);
             var groupCheck = Assert.IsType<CheckBox>(expander.Header);
+            AssertKeyboardFocusable(groupCheck);
+            var tags = Assert.IsType<StackPanel>(expander.Content);
+            Assert.Equal(2, tags.Children.Count);
+            Assert.All(tags.Children.Cast<UIElement>(), tag => AssertKeyboardFocusable(Assert.IsType<CheckBox>(tag)));
 
             Assert.True(model.SetTagFilter([SoundTags.Key("mood", "Funny")]));
             render.Invoke(window, null);
             Assert.Equal(["Air horn", "Loose"], window.SoundButtonsShowing.Select(b => AutomationProperties.GetName(b)));
             Assert.Single(window.GroupHeadersShowing);
+            AssertKeyboardFocusable(filter);
 
             var unassigned = Assert.IsType<Button>(Assert.IsType<StackPanel>(window.FindName("SoundGroups")).Children
                 .OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("Unassigned,", StringComparison.Ordinal)));
@@ -296,6 +302,8 @@ public sealed class SoundboardUiTests
             Assert.Equal(2, window.GroupHeadersShowing.Count);
 
             var clear = Assert.IsType<Button>(window.FindName("ClearTagFilterButton"));
+            Assert.True(clear.IsEnabled);
+            AssertKeyboardFocusable(clear);
             clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             render.Invoke(window, null);
             Assert.Equal(["air", "clap", "loose"], model.View.Sounds.Select(s => s.Id));
@@ -303,6 +311,12 @@ public sealed class SoundboardUiTests
             Assert.Equal(2, window.GroupHeadersShowing.Count);
             window.Close();
         });
+    }
+
+    private static void AssertKeyboardFocusable(Control control)
+    {
+        Assert.True(control.Focusable);
+        Assert.True(control.IsTabStop);
     }
 
     [Fact]

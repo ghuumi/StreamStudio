@@ -809,7 +809,8 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
                 IsExpanded = !_closedTagGroups.Contains(group.Id),
                 Foreground = StatusBrush,
                 Margin = new Thickness(0, 0, 0, 4),
-                Focusable = false,
+                Focusable = true,
+                IsTabStop = true,
                 Content = items,
             };
             expander.Expanded += (_, _) => _closedTagGroups.Remove(group.Id);
