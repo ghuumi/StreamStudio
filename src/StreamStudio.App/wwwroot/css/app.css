@@ -301,6 +301,9 @@ input[type="number"].ss-input { font-variant-numeric: tabular-nums; }
 .ss-input::placeholder { color: var(--app-muted); opacity: .8; }
 .ss-input:focus-visible, .ss-copyfield-value:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
 .ss-input:disabled { opacity: .55; }
+.sound-picker-field { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
+.sound-picker-heading { display: flex; min-height: 34px; align-items: center; justify-content: space-between; gap: 8px; }
+.sound-picker-heading > label { color: var(--app-muted); font-size: 13.5px; font-weight: 600; }
 /* A slider doesn't sit inside a text box. */
 input[type="range"].ss-input { padding: 0; border-color: transparent; background: transparent; }
 

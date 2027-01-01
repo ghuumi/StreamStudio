@@ -118,19 +118,23 @@
                 <p class="ss-muted alert-description">@info.Description</p>
 
                 <div class="form-grid">
-                    <label>Sound
-                        <select class="ss-input" value="@(SoundSelection.Value(rule.SoundId, rule.SoundMediaId) ?? string.Empty)" @onchange="e => PickSound(kind, e)">
+                    <div class="sound-picker-field">
+                        <div class="sound-picker-heading">
+                            <label for="@($"alert-sound-choice-{kind}")">Sound</label>
+                            <SoundTagFilter @key="@("alert-filter-" + kind)" Sounds="@AllSounds" SelectedKeys="@SoundTagFilter(kind)" SelectedKeysChanged="keys => SetSoundTagFilter(kind, keys)" MenuLabel="@($"{info.Name} sound filters")" />
+                        </div>
+                        <select id="@($"alert-sound-choice-{kind}")" class="ss-input" value="@(SoundSelection.Value(rule.SoundId, rule.SoundMediaId) ?? string.Empty)" @onchange="e => PickSound(kind, e.Value?.ToString())">
                             <option value="">No sound</option>
-                            @if (SoundSelection.Value(rule.SoundId, rule.SoundMediaId) is { } chosen && !SoundSelection.HasOption(Sounds, chosen))
+                            @if (SoundSelection.Value(rule.SoundId, rule.SoundMediaId) is { } chosen && !SoundSelection.HasOption(FilteredSounds(kind), chosen))
                             {
-                                <option value="@chosen">@(rule.SoundName ?? "Your sound")</option>
+                                <option value="@chosen">@(rule.SoundName ?? SoundSelection.Find(AllSounds, chosen)?.Name ?? "Your sound")</option>
                             }
-                            @foreach (var sound in Sounds)
+                            @foreach (var sound in FilteredSounds(kind))
                             {
                                 <option value="@sound.Id">@SoundLabel(sound)</option>
                             }
                         </select>
-                    </label>
+                    </div>
                     <label>Volume
                         <span class="alerts-volume">
                             <input type="range" min="0" max="1" step="0.05" value="@rule.Volume.ToString(CultureInfo.InvariantCulture)" @oninput="e => UpdateRule(kind, r => r.Volume = Math.Clamp(Decimal(e.Value, r.Volume), 0, 1), field: VolumeField)" aria-label="@($"{info.Name} volume")" />
@@ -216,10 +220,18 @@
 
 @code {
     private readonly Dictionary<AlertKind, string> _notes = [];
+    private readonly Dictionary<AlertKind, HashSet<string>> _soundTagFilters = [];
 
     private AlertSettings Saved => Studio.Current.Alerts ?? new AlertSettings();
 
-    private IEnumerable<SoundItem> Sounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId));
+    private IReadOnlyList<SoundItem> AllSounds => Studio.Current.Soundboards.SelectMany(b => b.Sounds).Where(s => MediaIds.IsValid(s.MediaId)).ToArray();
+    private IReadOnlyList<SoundItem> FilteredSounds(AlertKind kind) => SoundTags.Filter(AllSounds, SoundTagFilter(kind));
+    private IReadOnlyCollection<string> SoundTagFilter(AlertKind kind) => _soundTagFilters.TryGetValue(kind, out var selected) ? selected : [];
+    private void SetSoundTagFilter(AlertKind kind, IReadOnlyCollection<string> selected)
+    {
+        if (selected.Count == 0) _soundTagFilters.Remove(kind);
+        else _soundTagFilters[kind] = selected.ToHashSet(StringComparer.Ordinal);
+    }
 
     protected override void OnInitialized()
     {
@@ -248,12 +260,11 @@
         if ((state.Alerts ??= new AlertSettings()).Rule(kind) is { } rule) mutate(rule);
     }, description, field is null ? null : $"alert:{kind}:{field}");
 
-    private void PickSound(AlertKind kind, ChangeEventArgs e)
+    private void PickSound(AlertKind kind, string? value)
     {
-        var value = e.Value?.ToString();
         UpdateRule(kind, r =>
         {
-            var choice = SoundSelection.Pick(Sounds, value, r.SoundId, r.SoundMediaId, r.SoundTrim, r.SoundName);
+            var choice = SoundSelection.Pick(AllSounds, value, r.SoundId, r.SoundMediaId, r.SoundTrim, r.SoundName);
             r.SoundMediaId = choice.MediaId;
             r.SoundId = choice.SoundId;
             r.SoundTrim = choice.Trim;

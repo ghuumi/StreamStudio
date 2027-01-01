@@ -71,10 +71,21 @@
         @if (SelectedBoard is { } board)
         {
             <section class="ss-card" data-item-id="@board.Id" tabindex="0">
-                <div class="ss-row"><ItemMenu Name="@board.Name" CanDuplicate="false" CanDelete="@(State.Soundboards.Count > 1)" CanMoveUp="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, 1)" OnCommand="@(c => BoardCommand(board.Id, c))" /><label>Board name <input class="ss-input" data-item-rename value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label><FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton><FluentButton Appearance="Appearance.Outline" OnClick="() => OpenGroupDialog(board.Id)">+ New group</FluentButton><DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" Recordable="true" Class="ss-dropzone-fit" RecordingGroups="@(() => new SoundboardGroupPicker(Studio, board.Id))" OnRecorded="@(sound => ImportRecordedAsync(board.Id, sound))" OnFiles="@(paths => ImportSoundsAsync(board.Id, paths))" /></div>
+                <div class="ss-row">
+                    <ItemMenu Name="@board.Name" CanDuplicate="false" CanDelete="@(State.Soundboards.Count > 1)" CanMoveUp="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, -1)" CanMoveDown="@ListMoves.CanMove(State.Soundboards, b => b.Id == board.Id, 1)" OnCommand="@(c => BoardCommand(board.Id, c))" />
+                    <label>Board name <input class="ss-input" data-item-rename value="@board.Name" @onchange="e => RenameBoard(board.Id, e.Value?.ToString())" /></label>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="() => DeleteBoard(board.Id)" Disabled="@(State.Soundboards.Count <= 1)">Delete board</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="() => OpenGroupDialog(board.Id)">+ New group</FluentButton>
+                    <SoundTagFilter @key="@("filter-" + board.Id)" Sounds="@board.Sounds" SelectedKeys="@BoardTagFilter(board.Id)" SelectedKeysChanged="keys => SetBoardTagFilter(board.Id, keys)" MenuLabel="@($"Filter {board.Name} sounds")" />
+                    @if (HasBoardTagFilter(board))
+                    {
+                        <span class="sound-filter-summary" aria-live="polite">@VisibleSounds(board).Count of @board.Sounds.Count sounds</span>
+                    }
+                    <DropZone ZoneId="@($"sounds:{board.Id}")" Compact="true" Title="Drop mp3, wav or ogg sounds" Hint="20 MB max" Emoji="🔊" BrowseText="Add sounds" PickerTitle="Choose sounds" PickerFilter="Sounds (*.mp3;*.wav;*.ogg)|*.mp3;*.wav;*.ogg" Multiple="true" Recordable="true" Class="ss-dropzone-fit" RecordingGroups="@(() => new SoundboardGroupPicker(Studio, board.Id))" OnRecorded="@(sound => ImportRecordedAsync(board.Id, sound))" OnFiles="@(paths => ImportSoundsAsync(board.Id, paths))" />
+                </div>
             </section>
             @GroupList(board, null)
-            @if (board.Sounds.Any(s => s.GroupId is null) || board.Groups.Count > 0)
+            @if (VisibleSounds(board).Any(s => s.GroupId is null) || !HasBoardTagFilter(board) && board.Groups.Count > 0)
             {
                 <section class="unassigned-group sound-drop-target"
                          aria-label="Unassigned sounds"
@@ -89,16 +100,23 @@
                             @if (_draggedSoundId is not null) { <span class="group-drop-hint">Drop here</span> }
                         </div>
                     }
-                    @SoundTiles(board.Id, board.Sounds.Where(s => s.GroupId is null), null, null)
+                    @SoundTiles(board.Id, VisibleSounds(board).Where(s => s.GroupId is null), null, null)
                 </section>
             }
             @if (board.Sounds.Count == 0 && board.Groups.Count == 0)
             {
                 <EmptyState Title="Add your first sound" Emoji="🔊"><ChildContent><p>Drop an MP3, WAV or OGG to create a sound button.</p></ChildContent></EmptyState>
             }
+            else if (HasBoardTagFilter(board) && VisibleSounds(board).Count == 0)
+            {
+                <EmptyState Title="No sounds match these tags">
+                    <ChildContent><p>Clear the filter to show every sound on this board.</p></ChildContent>
+                    <Actions><FluentButton Appearance="Appearance.Accent" OnClick="() => SetBoardTagFilter(board.Id, [])">Clear filter</FluentButton></Actions>
+                </EmptyState>
+            }
             @if (board.Sounds.Count > 0)
             {
-                <p class="ss-muted sound-hint">Click a sound to play it. Drag sounds or groups to reorder them. Drop a sound on a group to move it, or onto another sound to put it before that sound. Use ✏️ Edit (or right-click) to trim it or adjust its volume. In the pop-out, right-click a sound to edit it.</p>
+                <p class="ss-muted sound-hint">Click a sound to play it. Drag sounds or groups to reorder them. Drop a sound on a group to move it, or onto another sound to put it before that sound. Use ✏️ Edit (or right-click) to trim it, adjust its volume or add tags. In the pop-out, right-click a sound to edit it.</p>
             }
         }
     </div>
@@ -127,6 +145,54 @@
             else { <span class="ss-muted">This sound uses its group's colour.</span> }
             <label>Volume <input type="range" min="0" max="2" step="0.05" value="@editing.Volume" @oninput='e => _sounds.Update(editing.Id, s => s.Volume = Math.Clamp(FormValues.Number(e.Value, s.Volume), 0, 2), HistoryWords.ChangedSoundVolume, "volume")' /> @Math.Round(editing.Volume * 100)%</label>
             <span class="ss-muted">100% is the original volume. Turn it up to 200% for quiet sounds; peaks are limited to prevent distortion.</span>
+            <section class="sound-tag-editor" aria-label="Sound tags">
+                <div class="ss-row">
+                    <h3>Tags</h3>
+                    <span class="ss-muted">@(editing.Tags?.Count ?? 0) on this sound</span>
+                </div>
+                @if (SoundTags.ChoicesForSound(State, editing).Count > 0)
+                {
+                    <div class="sound-tag-list">
+                        @foreach (var tag in SoundTags.ChoicesForSound(State, editing))
+                        {
+                            <span class="sound-tag-chip">
+                                <span><strong>@tag.Name</strong><small>@SoundTags.GroupName(State, tag.GroupId)</small></span>
+                                <button type="button" aria-label="@($"Remove {tag.Name} tag from {editing.Name}")" title="Remove tag" @onclick="() => RemoveSoundTag(editing.Id, tag.Key)">×</button>
+                            </span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="ss-muted">Add tags so this sound is easy to find on every board picker.</p>
+                }
+                <div class="sound-tag-add">
+                    <label>Tag name
+                        <input class="ss-input" maxlength="@SoundTags.MaxNameLength" list="@($"sound-tag-options-{editing.Id}")" value="@_newTagName" @oninput="e => _newTagName = e.Value?.ToString() ?? string.Empty" />
+                    </label>
+                    <datalist id="@($"sound-tag-options-{editing.Id}")">
+                        @foreach (var tag in SoundTags.Choices(State, State.Soundboards.SelectMany(b => b.Sounds)).SelectMany(g => g.Tags).DistinctBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
+                        {
+                            <option value="@tag.Name"></option>
+                        }
+                    </datalist>
+                    <label>Tag group
+                        <select class="ss-input" value="@(_newTagGroupId ?? string.Empty)" @onchange="e => _newTagGroupId = FormValues.EmptyToNull(e.Value)">
+                            <option value="">Choose a group</option>
+                            @foreach (var group in State.SoundTagGroups)
+                            {
+                                <option value="@group.Id">@group.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <FluentButton OnClick="() => AddSoundTag(editing.Id)">Add tag</FluentButton>
+                    <FluentButton Appearance="Appearance.Outline" OnClick="OpenTagGroupDialog">+ New tag group</FluentButton>
+                </div>
+                @if (_tagProblem is { } tagProblem)
+                {
+                    <p class="ss-problem" role="alert">@tagProblem</p>
+                }
+            </section>
             <SoundTrimEditor @key="@(editing.Id + ":" + editing.MediaId)" Sound="editing" MasterVolume="State.MasterVolume" SaveTrim="trim => SaveTrim(editing.Id, trim)" />
             <HotkeyRecorder Label="Sound shortcut" BindingId="@HotkeyBindingMapper.SoundBindingId(editing.Id)" Value="@editing.Hotkey" ValueChanged='v => _sounds.Update(editing.Id, s => s.Hotkey = v, HistoryWords.ChangedSoundShortcut)' SoundKey="true" />
             <StickerTriggerPicker Label="Show stickers when this sound plays on stream" Value="@editing.Stickers" ValueChanged='v => _sounds.Update(editing.Id, s => s.Stickers = v, HistoryWords.ChangedStickersSoundShows)' />
@@ -137,10 +203,12 @@
 </div>
 
 <NameDialog Open="@_groupDialogOpen" Title="@(_groupDialogParentId is null ? "New group" : "New subgroup")" Intro="@GroupDialogIntro" Label="Group name" ConfirmText="Create group" MaxLength="@SoundboardGroups.MaxNameLength" Validate="ValidateNewGroup" Submit="CreateNamedGroup" OnClose="CloseGroupDialog" />
+<NameDialog Open="@_tagGroupDialogOpen" Title="New tag group" Intro="This group will be available on every soundboard." Label="Group name" ConfirmText="Create group" MaxLength="@SoundTags.MaxNameLength" Validate="name => SoundTags.GroupNameProblem(State, name)" Submit="CreateTagGroup" OnClose="CloseTagGroupDialog" />
 
 @code {
     private readonly List<string> _errors = [];
     private readonly HashSet<string> _openGroups = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _boardTagFilters = new(StringComparer.Ordinal);
     private string? _selectedBoardId;
     private string? _requestedSound;
     private string? _requestedOpen;
@@ -157,6 +225,10 @@
     private string? _groupDialogSoundId;
     private bool _revealEditor;
     private bool _revealGroupEditor;
+    private bool _tagGroupDialogOpen;
+    private string _newTagName = "";
+    private string? _newTagGroupId;
+    private string? _tagProblem;
     private System.Threading.Timer? _countdown;
     private ElementReference _dragRoot;
     private JsModule? _dragScript;
@@ -171,8 +243,10 @@
     private RenderFragment GroupList(SoundboardModel board, string? parentId) => @<div class="sound-group-list">
         @foreach (var group in SoundboardGroups.Children(board, parentId))
         {
-            var groupSounds = board.Sounds.Where(s => s.GroupId == group.Id).ToList();
-            var open = _openGroups.Contains(group.Id);
+            var filtered = HasBoardTagFilter(board);
+            if (filtered && !SoundTags.GroupHasFilteredSound(board, group.Id, BoardTagFilter(board.Id))) continue;
+            var groupSounds = VisibleSounds(board).Where(s => s.GroupId == group.Id).ToList();
+            var open = filtered || _openGroups.Contains(group.Id);
             <section class="sound-group sound-drop-target @(_draggedGroupId == group.Id ? "is-dragged" : null)" @key="group.Id" data-item-id="@group.Id" tabindex="0"
                      aria-label="@($"Sound group {group.Name}")"
                      data-drop-board="@board.Id" data-sound-drop="inside" data-sound-group="@group.Id"
@@ -194,7 +268,7 @@
                     <div class="group-content" @ondragover:preventDefault="true" @ondrop:stopPropagation="true" @ondrop="() => DropInsideGroup(board.Id, group.Id)">
                         @if (groupSounds.Count > 0) { @SoundTiles(board.Id, groupSounds, group.Color, group.Id) }
                         @GroupList(board, group.Id)
-                        @if (groupSounds.Count == 0 && !board.Groups.Any(g => g.ParentId == group.Id)) { <p class="ss-muted">Drop a sound here, or add a subgroup.</p> }
+                        @if (groupSounds.Count == 0 && !board.Groups.Any(g => g.ParentId == group.Id && (!filtered || SoundTags.GroupHasFilteredSound(board, g.Id, BoardTagFilter(board.Id))))) { <p class="ss-muted">@(filtered ? "No matching sounds in this group." : "Drop a sound here, or add a subgroup.")</p> }
                     </div>
                 </details>
                 <div class="group-actions">
@@ -216,6 +290,7 @@
         @foreach (var sound in sounds)
         {
             var shades = SoundboardWindowPresenter.Shades(groupColor ?? sound.Color);
+            var soundTags = SoundTags.ChoicesForSound(State, sound);
             <div class="sound-tile-wrap @(_draggedSoundId == sound.Id ? "is-dragged" : null)" @key="sound.Id" data-item-id="@sound.Id" tabindex="0"
                  draggable="true" title="Drag to move this sound"
                  data-drag-kind="sound" data-drag-id="@sound.Id" data-drag-board="@boardId"
@@ -228,7 +303,15 @@
                  @ondrop="() => DropDraggedSound(boardId, groupId, sound.Id)">
                 <button type="button" class="sound-tile @(_playing == sound.Id ? "playing" : null)" style="--tile-top:@shades.Top;--tile-bottom:@shades.Bottom;--tile-border:@shades.Border" @onclick="() => Play(sound.Id)" @oncontextmenu:preventDefault="true" @oncontextmenu="() => EditSound(sound.Id)">
                     <span class="sound-emoji">@(string.IsNullOrWhiteSpace(sound.Emoji) ? "🔊" : sound.Emoji)</span>
-                    <strong>@sound.Name</strong><span class="ss-kbd">@HotkeyText(sound.Hotkey)</span>
+                    <strong>@sound.Name</strong>
+                    @if (soundTags.Count > 0)
+                    {
+                        <span class="sound-tile-tags" aria-label="@($"Tags: {string.Join(", ", soundTags.Select(t => t.Name))}")">
+                            @foreach (var tag in soundTags.Take(2)) { <span>@tag.Name</span> }
+                            @if (soundTags.Count > 2) { <span>+@(soundTags.Count - 2)</span> }
+                        </span>
+                    }
+                    <span class="ss-kbd">@HotkeyText(sound.Hotkey)</span>
                 </button>
                 <span class="sound-drag-handle" aria-hidden="true">⠿</span>
                 <ItemMenu Name="@sound.Name" CanRename="false" CanMoveUp="@_sounds.CanMove(sound.Id, -1)" CanMoveDown="@_sounds.CanMove(sound.Id, 1)" OnCommand="@(c => _sounds.Command(sound.Id, c))" />
@@ -274,6 +357,20 @@
     private void EnsureBoard() { if (State.Soundboards.Count == 0) Studio.Update(StudioAreas.Soundboards, s => s.Soundboards.Add(new SoundboardModel { Name = "My sounds" }), HistoryWords.AddedSoundboard); }
 
     private void SelectBoard(string id) { _selectedBoardId = id; EndDrag(); }
+    private IReadOnlyCollection<string> BoardTagFilter(string boardId) =>
+        _boardTagFilters.TryGetValue(boardId, out var selected) ? selected : [];
+    private IReadOnlyList<SoundItem> VisibleSounds(SoundboardModel board) =>
+        SoundTags.Filter(board.Sounds, BoardTagFilter(board.Id));
+    private bool HasBoardTagFilter(SoundboardModel board) =>
+        SoundTags.HasFilter(board.Sounds, BoardTagFilter(board.Id));
+    private void SetBoardTagFilter(string boardId, IReadOnlyCollection<string> selected)
+    {
+        var board = State.Soundboards.FirstOrDefault(b => b.Id == boardId);
+        if (board is null) return;
+        var valid = selected.Intersect(SoundTags.Choices(State, board.Sounds).SelectMany(g => g.Tags).Select(t => t.Key)).ToHashSet(StringComparer.Ordinal);
+        if (valid.Count == 0) _boardTagFilters.Remove(boardId);
+        else _boardTagFilters[boardId] = valid;
+    }
     private void AddBoard() => Studio.Update(StudioAreas.Soundboards, s => { var b = new SoundboardModel { Name = "New board" }; s.Soundboards.Add(b); SelectBoard(b.Id); }, HistoryWords.AddedSoundboard);
     private void RenameBoard(string id, string? name) => Studio.Update(StudioAreas.Soundboards, s => { var b = s.Soundboards.FirstOrDefault(x => x.Id == id); if (b is not null) b.Name = string.IsNullOrWhiteSpace(name) ? "Soundboard" : name.Trim(); }, HistoryWords.RenamedSoundboard, $"board-name:{id}");
     private void OpenGroupDialog(string boardId, string? parentId = null, string? soundId = null)
@@ -285,6 +382,19 @@
     }
 
     private void CloseGroupDialog() => _groupDialogOpen = false;
+    private void OpenTagGroupDialog() => _tagGroupDialogOpen = true;
+    private void CloseTagGroupDialog() => _tagGroupDialogOpen = false;
+
+    private Task<string?> CreateTagGroup(string name)
+    {
+        var result = SoundTags.CreateGroup(Studio, name);
+        if (result.Group is { } group)
+        {
+            _newTagGroupId = group.Id;
+            _tagProblem = null;
+        }
+        return Task.FromResult(result.Problem);
+    }
 
     private string? ValidateNewGroup(string name) =>
         SoundboardGroups.NameProblem(State.Soundboards.FirstOrDefault(b => b.Id == _groupDialogBoardId), name);
@@ -351,7 +461,20 @@
     private void StopAll() => Events.StopAllSounds();
     private void Play(string id) { _playing = id; Events.PlaySound(id); _ = Task.Delay(350).ContinueWith(_ => InvokeAsync(() => { if (_playing == id) _playing = null; StateHasChanged(); })); }
     private void Preview(string id) => Events.PreviewSound(id);
-    private void EditSound(string id) { _sounds.SelectedId = id; _revealEditor = true; }
+    private void EditSound(string id)
+    {
+        _sounds.SelectedId = id;
+        _newTagName = "";
+        _newTagGroupId ??= State.SoundTagGroups.FirstOrDefault()?.Id;
+        _tagProblem = null;
+        _revealEditor = true;
+    }
+    private void AddSoundTag(string soundId)
+    {
+        _tagProblem = SoundTags.AddToSound(Studio, soundId, _newTagGroupId, _newTagName);
+        if (_tagProblem is null) _newTagName = "";
+    }
+    private void RemoveSoundTag(string soundId, string tagKey) => SoundTags.RemoveFromSound(Studio, soundId, tagKey);
     private void SaveTrim(string id, SoundTrim? trim) =>
         _sounds.Update(id, s => s.Trim = trim, HistoryWords.TrimmedSound);
 

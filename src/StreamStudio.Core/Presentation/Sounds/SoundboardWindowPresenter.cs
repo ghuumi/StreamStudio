@@ -9,9 +9,13 @@ namespace StreamStudio.Core.Presentation.Sounds;
 /// <summary>One sound button in the pop-out soundboard. Everything in it is plain text.</summary>
 /// <param name="Color">The button's colour as #RRGGBB.</param>
 /// <param name="Keys">Its key in words ("Ctrl + Alt + 1"), or "Not set".</param>
-public sealed record SoundButtonView(string Id, string Name, string Emoji, string Color, string Keys, string? GroupId = null);
+public sealed record SoundButtonView(string Id, string Name, string Emoji, string Color, string Keys, string? GroupId = null, string TagLabel = "");
 
 public sealed record SoundGroupView(string Id, string Name, string Color, string? ParentId = null);
+
+public sealed record SoundTagGroupView(string Id, string Name);
+
+public sealed record SoundTagView(string Key, string Name, string GroupId);
 
 /// <summary>One of her boards, to switch to.</summary>
 public sealed record SoundboardTabView(string Id, string Name, bool Selected);
@@ -39,6 +43,12 @@ public sealed record SoundboardWindowView(
 {
     public IReadOnlyList<SoundGroupView> Groups { get; init; } = [];
 
+    public IReadOnlyList<SoundTagGroupView> TagGroups { get; init; } = [];
+
+    public IReadOnlyList<SoundTagView> Tags { get; init; } = [];
+
+    public IReadOnlyList<string> SelectedTagKeys { get; init; } = [];
+
     public SoundboardRecordingView Recording { get; init; } =
         new("Record sound", "Record a sound", null, false, false, false);
 
@@ -51,6 +61,9 @@ public sealed record SoundboardWindowView(
         && BoardId == other.BoardId
         && Sounds.SequenceEqual(other.Sounds)
         && Groups.SequenceEqual(other.Groups)
+        && TagGroups.SequenceEqual(other.TagGroups)
+        && Tags.SequenceEqual(other.Tags)
+        && SelectedTagKeys.SequenceEqual(other.SelectedTagKeys)
         && Recording == other.Recording
         && VideoRecording == other.VideoRecording
         && Empty == other.Empty
@@ -61,7 +74,7 @@ public sealed record SoundboardWindowView(
 
     public override int GetHashCode() => HashCode.Combine(
         HashCode.Combine(Boards.Count, BoardId, Sounds.Count, Empty, KeysStatus, ShowsTest, TestLabel, Testing),
-        Groups.Count,
+        HashCode.Combine(Groups.Count, TagGroups.Count, Tags.Count, SelectedTagKeys.Count),
         Recording,
         VideoRecording);
 }
@@ -75,6 +88,7 @@ public static class SoundboardWindowPresenter
     public const string CloseName = "Close soundboard window";
     public const string NoBoards = "You don't have a soundboard yet. Make one on the Soundboard page in Stream Studio.";
     public const string NoSounds = "No sounds on this board yet. Add them on the Soundboard page in Stream Studio.";
+    public const string NoMatchingTags = "No sounds match these tags. Clear the filter to show the whole board.";
     public const string NotSet = "Not set";
     public const string DefaultColor = "#7C3AED";
     public const string DefaultEmoji = "🔊";
@@ -115,7 +129,8 @@ public static class SoundboardWindowPresenter
         SoundKeysState keys,
         DateTimeOffset now,
         bool recorderOpen = false,
-        OfflineRecordingStatus? video = null)
+        OfflineRecordingStatus? video = null,
+        IEnumerable<string>? selectedTagKeys = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(keys);
@@ -123,15 +138,33 @@ public static class SoundboardWindowPresenter
         var tabs = state.Soundboards
             .Select(b => new SoundboardTabView(b.Id, Plain(b.Name, "Soundboard"), ReferenceEquals(b, board)))
             .ToList();
-        var groups = board?.Groups.Select(g => new SoundGroupView(g.Id, Plain(g.Name, "Group"), Color(g.Color), g.ParentId)).ToList() ?? [];
-        var sounds = board?.Sounds
+        var tagChoices = SoundTags.Choices(state, board?.Sounds ?? []);
+        var requestedTags = (selectedTagKeys ?? []).ToHashSet(StringComparer.Ordinal);
+        var selectedTags = tagChoices
+            .SelectMany(g => g.Tags)
+            .Where(t => requestedTags.Contains(t.Key))
+            .Select(t => t.Key)
+            .ToArray();
+        var filteredSounds = SoundTags.Filter(board?.Sounds ?? [], selectedTags);
+        var groups = board?.Groups
+            .Where(g => selectedTags.Length == 0 || SoundTags.GroupHasFilteredSound(board, g.Id, selectedTags))
+            .Select(g => new SoundGroupView(g.Id, Plain(g.Name, "Group"), Color(g.Color), g.ParentId))
+            .ToList() ?? [];
+        var sounds = filteredSounds
             .Select(s =>
             {
                 var group = groups.FirstOrDefault(g => g.Id == s.GroupId);
-                return new SoundButtonView(s.Id, Plain(s.Name, "Sound"), Emoji(s.Emoji), group?.Color ?? Color(s.Color), KeyText(s.Hotkey), group?.Id);
+                var tagLabel = string.Join(" · ", SoundTags.ChoicesForSound(state, s).Select(t => t.Name).Take(2));
+                return new SoundButtonView(s.Id, Plain(s.Name, "Sound"), Emoji(s.Emoji), group?.Color ?? Color(s.Color), KeyText(s.Hotkey), group?.Id, tagLabel);
             })
-            .ToList() ?? [];
-        var empty = board is null ? NoBoards : sounds.Count == 0 && groups.Count == 0 ? NoSounds : null;
+            .ToList();
+        var empty = board is null
+            ? NoBoards
+            : selectedTags.Length > 0 && sounds.Count == 0
+                ? NoMatchingTags
+                : board.Sounds.Count == 0 && board.Groups.Count == 0
+                    ? NoSounds
+                    : null;
         var hasKeys = SoundKeysPresenter.HasKeys(state);
         return new SoundboardWindowView(
             tabs,
@@ -144,6 +177,9 @@ public static class SoundboardWindowPresenter
             keys.Testing)
         {
             Groups = groups,
+            TagGroups = tagChoices.Select(g => new SoundTagGroupView(g.Id, Plain(g.Name, "Tag group"))).ToArray(),
+            Tags = tagChoices.SelectMany(g => g.Tags.Select(t => new SoundTagView(t.Key, Plain(t.Name, "Tag"), g.Id))).ToArray(),
+            SelectedTagKeys = selectedTags,
             Recording = RecordingView(recorderOpen),
             VideoRecording = VideoRecordingView(video ?? new OfflineRecordingStatus()),
         };

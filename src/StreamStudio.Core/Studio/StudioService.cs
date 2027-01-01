@@ -36,6 +36,7 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
     {
         state.SchemaVersion = Math.Max(1, state.SchemaVersion);
         state.Soundboards ??= [];
+        state.SoundTagGroups ??= [];
         state.Stickers ??= [];
         state.StickerGroups ??= [];
         state.Goals ??= [];
@@ -82,6 +83,7 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
                 if (!board.Groups.Any(g => g.Id == sound.GroupId)) sound.GroupId = null;
             }
         }
+        SoundTags.Normalize(state);
 
         foreach (var sticker in state.Stickers)
         {

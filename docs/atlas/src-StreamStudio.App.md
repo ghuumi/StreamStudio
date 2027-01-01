@@ -183,6 +183,8 @@
 | [RecordingsPicker.razor.css](../../src/StreamStudio.App/Components/Shared/RecordingsPicker.razor.css) | Scoped styles for RecordingsPicker.razor. |
 | [SecretField.razor](../../src/StreamStudio.App/Components/Shared/SecretField.razor) | Blazor component or shared Razor directives. An input for a secret (stream key, password). Hidden by default, with Show/Hide and Paste buttons. ValueChanged fires on every edit and on Paste; the page decides when to save. Uses IClipboardService. |
 | [SoundSelection.cs](../../src/StreamStudio.App/Components/Shared/SoundSelection.cs) | Soundboard options use button IDs; media IDs are kept only for legacy or imported choices. Declares SoundSelection, SoundChoice. |
+| [SoundTagFilter.razor](../../src/StreamStudio.App/Components/Shared/SoundTagFilter.razor) | Blazor component or shared Razor directives. Uses IStudioService. |
+| [SoundTagFilter.razor.css](../../src/StreamStudio.App/Components/Shared/SoundTagFilter.razor.css) | Scoped styles for SoundTagFilter.razor. |
 | [SoundTrimEditor.razor](../../src/StreamStudio.App/Components/Shared/SoundTrimEditor.razor) | Blazor component or shared Razor directives. Uses IJSRuntime, ILogger&lt;SoundTrimEditor&gt;. |
 | [SoundTrimEditor.razor.css](../../src/StreamStudio.App/Components/Shared/SoundTrimEditor.razor.css) | Scoped styles for SoundTrimEditor.razor. |
 | [StatusChip.razor](../../src/StreamStudio.App/Components/Shared/StatusChip.razor) | Blazor component or shared Razor directives. A small coloured status label ("Live", "Retrying", "Ready", ...). Colour is never the only signal: the text always says the state too. |

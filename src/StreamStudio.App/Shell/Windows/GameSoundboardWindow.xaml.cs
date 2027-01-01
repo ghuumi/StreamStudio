@@ -45,6 +45,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private readonly DispatcherTimer _countdownTimer;
     private readonly Dictionary<string, (Brush Fill, Brush Border)> _shades = new(StringComparer.Ordinal);
     private readonly HashSet<string> _openGroups = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _closedTagGroups = new(StringComparer.Ordinal);
     private readonly List<Button> _visibleSoundButtons = [];
     private readonly List<Button> _visibleGroupHeaders = [];
     private readonly List<Border> _groupDropEnds = [];
@@ -174,6 +175,14 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             EmptyText.Visibility = view.Empty is null ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        if (shown is null
+            || !shown.TagGroups.SequenceEqual(view.TagGroups)
+            || !shown.Tags.SequenceEqual(view.Tags)
+            || !shown.SelectedTagKeys.SequenceEqual(view.SelectedTagKeys))
+        {
+            RenderTagFilter(view);
+        }
+
         if (shown?.KeysStatus != view.KeysStatus)
         {
             KeysStatusText.Text = view.KeysStatus;
@@ -252,7 +261,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
         GroupRootEnd.Visibility = _draggingGroup && view.Groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var unassigned = view.Sounds.Where(s => s.GroupId is null).ToList();
-        if (view.Groups.Count > 0)
+        if (view.Groups.Count > 0 && (unassigned.Count > 0 || view.SelectedTagKeys.Count == 0))
         {
             var (fill, border) = Shade(SoundboardWindowPresenter.DefaultColor);
             var header = new Button
@@ -275,7 +284,9 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             SoundGroups.Children.Add(header);
         }
 
-        SoundButtons.Visibility = view.Groups.Count == 0 || _unassignedOpen ? Visibility.Visible : Visibility.Collapsed;
+        SoundButtons.Visibility = view.SelectedTagKeys.Count > 0 || view.Groups.Count == 0 || _unassignedOpen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         foreach (var sound in unassigned)
         {
             var button = SoundButton(sound);
@@ -300,7 +311,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     {
         if (!visited.Add(group.Id)) return;
         var groupSounds = view.Sounds.Where(s => s.GroupId == group.Id).ToList();
-        var open = _openGroups.Contains(group.Id);
+        var open = view.SelectedTagKeys.Count > 0 || _openGroups.Contains(group.Id);
         var (fill, border) = Shade(group.Color);
         var header = new Button
         {
@@ -410,14 +421,28 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             Margin = new Thickness(0, 1, 0, 0),
         });
 
+        var help = sound.TagLabel.Length > 0 ? SoundHelp + $" Tags: {sound.TagLabel}." : SoundHelp;
         var button = new Button
         {
             Style = _soundButton,
             Background = fill,
             BorderBrush = border,
             Content = words,
-            ToolTip = SoundHelp,
+            ToolTip = help,
         };
+        if (sound.TagLabel.Length > 0)
+        {
+            words.Children.Insert(words.Children.Count - 1, new TextBlock
+            {
+                Text = sound.TagLabel,
+                FontSize = 9.5,
+                Foreground = KeyBrush,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 1, 0, 0),
+                MaxHeight = 12,
+            });
+        }
         MakeDraggable(button, SoundDragFormat, sound.Id);
         button.AllowDrop = true;
         button.DragEnter += (_, e) => MarkDropTarget(button, e, border);
@@ -429,7 +454,7 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
             DropSound(e, sound.GroupId, sound.Id);
         };
         AutomationProperties.SetName(button, sound.Name);
-        AutomationProperties.SetHelpText(button, SoundHelp);
+        AutomationProperties.SetHelpText(button, help);
         var id = sound.Id;
         button.Click += (_, _) => OnSoundClick(button, id);
         button.MouseRightButtonUp += (_, e) =>
@@ -705,7 +730,93 @@ internal sealed partial class GameSoundboardWindow : OverlayGameWindow
     private void OnBoardClick(string boardId)
     {
         if (IsClosed) return;
+        TagFilterPopup.IsOpen = false;
         _model.SelectBoard(boardId);
+    }
+
+    private void RenderTagFilter(SoundboardWindowView view)
+    {
+        FilterButton.Visibility = view.BoardId is null ? Visibility.Collapsed : Visibility.Visible;
+        FilterButton.IsEnabled = view.Tags.Count > 0;
+        FilterButton.Style = view.SelectedTagKeys.Count > 0 ? _accentButton : _toolButton;
+        FilterCountText.Text = view.SelectedTagKeys.Count > 0 ? view.SelectedTagKeys.Count.ToString() : string.Empty;
+        FilterCountText.Visibility = view.SelectedTagKeys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(FilterButton, view.SelectedTagKeys.Count > 0
+            ? $"{view.SelectedTagKeys.Count} sound tags selected. Filter sounds by tag"
+            : "Filter sounds by tag");
+        FilterButton.ToolTip = view.Tags.Count > 0 ? "Filter sounds by tag" : "Add tags to a sound on the Soundboard page to filter here.";
+        ClearTagFilterButton.IsEnabled = view.SelectedTagKeys.Count > 0;
+        TagFilterEmptyText.Visibility = view.TagGroups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TagFilterGroups.Children.Clear();
+
+        foreach (var group in view.TagGroups)
+        {
+            var tags = view.Tags.Where(t => t.GroupId == group.Id).ToArray();
+            var all = tags.All(t => view.SelectedTagKeys.Contains(t.Key));
+            var any = tags.Any(t => view.SelectedTagKeys.Contains(t.Key));
+            var groupCheck = new CheckBox
+            {
+                Style = (Style)Resources["FilterCheck"],
+                IsThreeState = true,
+                IsChecked = all ? true : any ? null : false,
+                Content = $"{group.Name} ({tags.Length})",
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetName(groupCheck, $"Select every tag in {group.Name}");
+            groupCheck.Click += (_, _) =>
+            {
+                var selected = view.SelectedTagKeys.ToHashSet(StringComparer.Ordinal);
+                if (groupCheck.IsChecked == true)
+                    foreach (var tag in tags) selected.Add(tag.Key);
+                else
+                    foreach (var tag in tags) selected.Remove(tag.Key);
+                _model.SetTagFilter(selected);
+            };
+
+            var items = new StackPanel { Margin = new Thickness(22, 0, 0, 4) };
+            foreach (var tag in tags)
+            {
+                var check = new CheckBox
+                {
+                    Style = (Style)Resources["FilterCheck"],
+                    IsChecked = view.SelectedTagKeys.Contains(tag.Key),
+                    Content = tag.Name,
+                };
+                AutomationProperties.SetName(check, $"Filter by {tag.Name} in {group.Name}");
+                check.Click += (_, _) =>
+                {
+                    var selected = view.SelectedTagKeys.ToHashSet(StringComparer.Ordinal);
+                    if (check.IsChecked == true) selected.Add(tag.Key);
+                    else selected.Remove(tag.Key);
+                    _model.SetTagFilter(selected);
+                };
+                items.Children.Add(check);
+            }
+
+            var expander = new Expander
+            {
+                Header = groupCheck,
+                IsExpanded = !_closedTagGroups.Contains(group.Id),
+                Foreground = StatusBrush,
+                Margin = new Thickness(0, 0, 0, 4),
+                Focusable = false,
+                Content = items,
+            };
+            expander.Expanded += (_, _) => _closedTagGroups.Remove(group.Id);
+            expander.Collapsed += (_, _) => _closedTagGroups.Add(group.Id);
+            TagFilterGroups.Children.Add(expander);
+        }
+    }
+
+    private void OnFilterClick(object sender, RoutedEventArgs e)
+    {
+        if (IsClosed || !FilterButton.IsEnabled) return;
+        TagFilterPopup.IsOpen = !TagFilterPopup.IsOpen;
+    }
+
+    private void OnClearTagFilterClick(object sender, RoutedEventArgs e)
+    {
+        if (!IsClosed) _model.SetTagFilter([]);
     }
 
     private void OnStopAllClick(object sender, RoutedEventArgs e)

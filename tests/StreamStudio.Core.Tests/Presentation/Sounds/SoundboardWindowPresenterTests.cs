@@ -38,6 +38,40 @@ public sealed class SoundboardWindowPresenterTests
     }
 
     [Fact]
+    public void Tag_filtering_keeps_only_matching_sounds_and_their_group_path()
+    {
+        var state = HerBoards();
+        var board = state.Soundboards[0];
+        state.SoundTagGroups =
+        [
+            new SoundTagGroup { Id = "mood", Name = "Mood" },
+            new SoundTagGroup { Id = "moment", Name = "Moment" },
+        ];
+        board.Groups =
+        [
+            new SoundGroup { Id = "parent", Name = "Greetings" },
+            new SoundGroup { Id = "child", Name = "Inside", ParentId = "parent" },
+            new SoundGroup { Id = "other", Name = "Other" },
+        ];
+        board.Sounds[0].GroupId = "parent";
+        board.Sounds[0].Tags = [new SoundTag { GroupId = "mood", Name = "Funny" }];
+        board.Sounds[1].GroupId = "child";
+        board.Sounds[1].Tags = [new SoundTag { GroupId = "moment", Name = "Raid" }];
+        board.Sounds[2].GroupId = "other";
+
+        var raid = SoundTags.Key("moment", "Raid");
+        var view = SoundboardWindowPresenter.View(state, board.Id, SoundKeysState.Off, Now, selectedTagKeys: [raid]);
+
+        Assert.Equal(["parent", "child"], view.Groups.Select(g => g.Id));
+        Assert.Equal(["s2"], view.Sounds.Select(s => s.Id));
+        Assert.Equal("Raid", Assert.Single(view.Sounds).TagLabel);
+        Assert.Equal(["Mood", "Moment"], view.TagGroups.Select(g => g.Name));
+        Assert.Equal(["Funny", "Raid"], view.Tags.Select(t => t.Name));
+        Assert.Equal([raid], view.SelectedTagKeys);
+        Assert.Null(view.Empty);
+    }
+
+    [Fact]
     public void Recording_opens_the_sound_recorder_and_only_redraws_for_visible_state()
     {
         var idle = SoundboardWindowPresenter.View(HerBoards(), "b1", SoundKeysState.Off, Now);

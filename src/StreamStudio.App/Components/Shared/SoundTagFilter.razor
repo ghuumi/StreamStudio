@@ -1,0 +1,137 @@
+@inherits SubscribingComponent
+@inject IStudioService Studio
+
+<details class="sound-tag-filter @(_selected.Count > 0 ? "has-filter" : null)" data-testid="sound-tag-filter">
+    <summary class="sound-tag-filter-trigger" aria-label="@TriggerLabel" title="@TriggerLabel">
+        <FluentIcon Value="@(new Icons.Regular.Size16.Filter())" Color="Color.Custom" CustomColor="currentColor" />
+        @if (_selected.Count > 0)
+        {
+            <span class="sound-tag-filter-count" aria-hidden="true">@_selected.Count</span>
+        }
+    </summary>
+    <div class="sound-tag-filter-menu" role="group" aria-label="@MenuLabel">
+        <div class="sound-tag-filter-heading">
+            <strong>Filter by tag</strong>
+            <button type="button" class="sound-tag-filter-clear" disabled="@(_selected.Count == 0)" @onclick="ClearAsync">Clear</button>
+        </div>
+
+        @if (_groups.Count == 0)
+        {
+            <p class="sound-tag-filter-empty">No sounds here have tags yet. Add a tag to a sound first.</p>
+        }
+        else
+        {
+            <div class="sound-tag-filter-groups">
+                @foreach (var group in _groups)
+                {
+                    var all = group.Tags.All(t => _selected.Contains(t.Key));
+                    var any = group.Tags.Any(t => _selected.Contains(t.Key));
+                    <details class="sound-tag-filter-group" open>
+                        <summary class="@(!all && any ? "is-mixed" : null)">
+                            <input type="checkbox" checked="@all" aria-checked="@(!all && any ? "mixed" : all ? "true" : "false")" aria-label="@($"Select every tag in {group.Name}")"
+                                   @onclick:stopPropagation="true" @onchange="() => ToggleGroupAsync(group)" />
+                            <span>@group.Name</span>
+                            <span class="sound-tag-filter-total" aria-hidden="true">@group.Tags.Count</span>
+                        </summary>
+                        <div class="sound-tag-filter-items">
+                            @foreach (var tag in group.Tags)
+                            {
+                                <label class="sound-tag-filter-item">
+                                    <input type="checkbox" checked="@_selected.Contains(tag.Key)" @onchange="() => ToggleTagAsync(tag.Key)" />
+                                    <span>@tag.Name</span>
+                                </label>
+                            }
+                        </div>
+                    </details>
+                }
+            </div>
+        }
+
+        <button type="button" class="sound-tag-filter-new-group" @onclick="OpenGroupDialog">
+            <FluentIcon Value="@(new Icons.Regular.Size16.Add())" Color="Color.Custom" CustomColor="currentColor" />
+            New tag group
+        </button>
+    </div>
+</details>
+
+<NameDialog Open="@_groupDialogOpen"
+            Title="New tag group"
+            Intro="This group will be available on every soundboard."
+            Label="Group name"
+            ConfirmText="Create group"
+            MaxLength="@SoundTags.MaxNameLength"
+            Validate="name => SoundTags.GroupNameProblem(Studio.Current, name)"
+            Submit="CreateGroupAsync"
+            OnClose="CloseGroupDialog" />
+
+@code {
+    private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+    private IReadOnlyList<SoundTagGroupChoice> _groups = [];
+    private IReadOnlyCollection<string>? _pendingSelection;
+    private bool _groupDialogOpen;
+
+    [Parameter] public IEnumerable<SoundItem> Sounds { get; set; } = [];
+
+    [Parameter] public IReadOnlyCollection<string> SelectedKeys { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyCollection<string>> SelectedKeysChanged { get; set; }
+
+    [Parameter] public string MenuLabel { get; set; } = "Sound filters";
+
+    private string TriggerLabel => _selected.Count > 0
+        ? $"Filter sounds by tag, {_selected.Count} selected"
+        : "Filter sounds by tag";
+
+    protected override void OnInitialized() => Watch(Studio);
+
+    protected override void OnParametersSet()
+    {
+        _groups = SoundTags.Choices(Studio.Current, Sounds);
+        var available = _groups.SelectMany(g => g.Tags).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        _selected.Clear();
+        _selected.UnionWith(SelectedKeys.Where(available.Contains));
+        _pendingSelection = SelectedKeys.Any(key => !available.Contains(key)) ? _selected.ToArray() : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingSelection is not { } selection) return;
+        _pendingSelection = null;
+        await SelectedKeysChanged.InvokeAsync(selection);
+    }
+
+    private async Task ToggleTagAsync(string key)
+    {
+        if (!_selected.Add(key)) _selected.Remove(key);
+        await NotifyAsync();
+    }
+
+    private async Task ToggleGroupAsync(SoundTagGroupChoice group)
+    {
+        if (group.Tags.All(t => _selected.Contains(t.Key)))
+        {
+            foreach (var tag in group.Tags) _selected.Remove(tag.Key);
+        }
+        else
+        {
+            foreach (var tag in group.Tags) _selected.Add(tag.Key);
+        }
+        await NotifyAsync();
+    }
+
+    private async Task ClearAsync()
+    {
+        if (_selected.Count == 0) return;
+        _selected.Clear();
+        await NotifyAsync();
+    }
+
+    private Task NotifyAsync() => SelectedKeysChanged.InvokeAsync(_selected.ToArray());
+
+    private void OpenGroupDialog() => _groupDialogOpen = true;
+
+    private Task<string?> CreateGroupAsync(string name) =>
+        Task.FromResult(SoundTags.CreateGroup(Studio, name).Problem);
+
+    private void CloseGroupDialog() => _groupDialogOpen = false;
+}

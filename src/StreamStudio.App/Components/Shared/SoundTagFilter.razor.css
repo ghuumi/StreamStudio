@@ -1,0 +1,227 @@
+.sound-tag-filter {
+    position: relative;
+    flex: 0 0 auto;
+    z-index: 4;
+}
+
+.sound-tag-filter[open] {
+    z-index: 30;
+}
+
+.sound-tag-filter > summary {
+    list-style: none;
+}
+
+.sound-tag-filter > summary::-webkit-details-marker,
+.sound-tag-filter-group > summary::-webkit-details-marker {
+    display: none;
+}
+
+.sound-tag-filter-trigger {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-panel-2);
+    color: var(--app-text);
+    cursor: pointer;
+}
+
+.sound-tag-filter-trigger:hover,
+.sound-tag-filter-trigger:focus-visible,
+.sound-tag-filter[open] .sound-tag-filter-trigger {
+    border-color: var(--app-accent);
+    background: color-mix(in srgb, var(--app-accent) 14%, var(--app-panel-2));
+}
+
+.sound-tag-filter.has-filter .sound-tag-filter-trigger {
+    color: var(--app-accent);
+    border-color: color-mix(in srgb, var(--app-accent) 65%, var(--app-border));
+}
+
+.sound-tag-filter-count {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border: 2px solid var(--app-panel);
+    border-radius: 999px;
+    background: var(--app-accent);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.sound-tag-filter-menu {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    width: min(310px, calc(100vw - 32px));
+    max-height: min(440px, calc(100vh - 100px));
+    overflow-y: auto;
+    padding: 8px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-panel-2);
+    color: var(--app-text);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+}
+
+.sound-tag-filter-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 4px 8px;
+}
+
+.sound-tag-filter-clear,
+.sound-tag-filter-new-group {
+    border: 0;
+    background: transparent;
+    color: var(--app-accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.sound-tag-filter-clear:disabled {
+    color: var(--app-muted);
+    opacity: .65;
+    cursor: default;
+}
+
+.sound-tag-filter-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.sound-tag-filter-group {
+    border: 1px solid transparent;
+    border-radius: 7px;
+}
+
+.sound-tag-filter-group[open] {
+    border-color: var(--app-border);
+    background: color-mix(in srgb, var(--app-panel) 58%, transparent);
+}
+
+.sound-tag-filter-group > summary {
+    display: grid;
+    grid-template-columns: 18px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    list-style: none;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.sound-tag-filter-group > summary::after {
+    content: "▸";
+    margin-left: 7px;
+    color: var(--app-muted);
+    font-size: 13px;
+}
+
+.sound-tag-filter-group[open] > summary::after {
+    content: "▾";
+}
+
+.sound-tag-filter-group > summary.is-mixed input {
+    accent-color: color-mix(in srgb, var(--app-accent) 70%, var(--app-panel));
+}
+
+.sound-tag-filter-total {
+    color: var(--app-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.sound-tag-filter-items {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 8px 7px 34px;
+}
+
+.sound-tag-filter-item {
+    display: grid;
+    grid-template-columns: 16px 1fr;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    color: var(--app-text);
+    cursor: pointer;
+}
+
+.sound-tag-filter-item:hover {
+    background: color-mix(in srgb, var(--app-accent) 14%, transparent);
+}
+
+.sound-tag-filter input[type="checkbox"] {
+    accent-color: var(--app-accent);
+}
+
+.sound-tag-filter-empty {
+    margin: 2px 4px 10px;
+    color: var(--app-muted);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.sound-tag-filter-new-group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 32px;
+    margin-top: 7px;
+    border-top: 1px solid var(--app-border);
+    padding-top: 9px;
+}
+
+.sound-tag-filter-new-group:hover {
+    color: color-mix(in srgb, var(--app-accent) 76%, white);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .sound-tag-filter[open] .sound-tag-filter-menu {
+        animation: sound-tag-filter-in 150ms ease-out;
+    }
+}
+
+@keyframes sound-tag-filter-in {
+    from {
+        opacity: 0;
+        transform: translateY(-3px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (forced-colors: active) {
+    .sound-tag-filter-menu,
+    .sound-tag-filter-trigger {
+        border-color: CanvasText;
+    }
+
+    .sound-tag-filter-trigger:focus-visible {
+        outline-color: Highlight;
+    }
+}
