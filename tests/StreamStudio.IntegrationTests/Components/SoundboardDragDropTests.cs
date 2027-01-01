@@ -179,7 +179,7 @@ public sealed class SoundboardDragDropTests
 
         public Task FireGroupAsync(string id, string eventName)
         {
-            var fragment = (RenderFragment)typeof(SoundboardPage).GetMethod("GroupList", PrivateInstance)!.Invoke(_component, [Board, null])!;
+            var fragment = (RenderFragment)typeof(SoundboardPage).GetMethod("GroupList", PrivateInstance)!.Invoke(_component, [Board, null, Board.Sounds, null])!;
             return FireAsync(fragment, id, "summary", eventName);
         }
 
