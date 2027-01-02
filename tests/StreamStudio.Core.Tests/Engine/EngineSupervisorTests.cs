@@ -336,6 +336,29 @@ public sealed class EngineSupervisorTests
     }
 
     [Fact]
+    public async Task A_stream_put_back_on_air_stays_pending_until_the_engine_says_it_stopped()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        await using var harness = new EngineTestHarness(activityGate: activity);
+        // The second engine accepts going live again, but its output is still connecting: it says nothing more.
+        harness.Launcher.Enqueue(
+            new FakeEnginePlan(),
+            new FakeEnginePlan { Extra = (type, _) => type == "StartStream" ? (true, EngineStatus.Success, null, null) : null });
+        var connection = await harness.StartRunningAsync();
+        await StartStreamAsync(connection);
+
+        harness.Launcher.Latest!.Crash();
+        await harness.WaitForRunningEngineAsync(2);
+        await WaitForNoticesAsync(harness, 1);
+
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+
+        Assert.True(harness.Launcher.Latest!.SendEvent("StreamStateChanged", new JsonObject { ["outputActive"] = false, ["outputState"] = "OBS_WEBSOCKET_OUTPUT_STOPPED" }));
+        await harness.WaitUntilAsync(() => PendingStarts(activity) == StudioBusy.Nothing, "the stopped stream to stop being pending");
+    }
+
+    [Fact]
     public async Task SaysPlainlyWhenItCouldNotGoLiveAgain()
     {
         await using var harness = new EngineTestHarness();
@@ -800,6 +823,12 @@ public sealed class EngineSupervisorTests
 
     private static Task WaitForNoticesAsync(EngineTestHarness harness, int count) =>
         harness.WaitUntilAsync(() => harness.Notices.Count >= count, $"{count} notice(s) (got: {string.Join(" | ", Describe(harness.Notices))})");
+
+    private static StudioBusy PendingStarts(StudioActivity activity)
+    {
+        using var block = activity.BlockNewStarts();
+        return block.PendingStarts;
+    }
 
     /// <summary>Goes live on the engine, then waits until the supervisor has seen the stream start.</summary>
     private static async Task StartStreamAsync(EngineConnection connection)

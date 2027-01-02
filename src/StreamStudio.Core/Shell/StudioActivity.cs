@@ -178,3 +178,33 @@ internal sealed class StudioActivity(IServiceProvider services) : IStudioActivit
             : StudioBusy.Nothing;
     }
 }
+
+/// <summary>
+/// A stream start that was accepted but isn't in <see cref="IStudioActivity.Busy"/> yet, because the output is still
+/// connecting. It keeps the start's lease, so an update can't end that stream unconfirmed in the meantime, until
+/// whoever sees the stream show up or end releases it, or <c>limit</c> passes (so it can never hold an update back for good).
+/// </summary>
+internal sealed class PendingStart : IDisposable
+{
+    public static readonly TimeSpan DefaultLimit = TimeSpan.FromSeconds(30);
+
+    private IDisposable? _lease;
+    private ITimer? _expiry;
+
+    public PendingStart(IDisposable lease, TimeSpan limit, TimeProvider? time = null)
+    {
+        _lease = lease;
+        _expiry = (time ?? TimeProvider.System).CreateTimer(static state => ((PendingStart)state!).Dispose(), this, limit, Timeout.InfiniteTimeSpan);
+        // Released while the timer was being made (a tiny limit, or another thread): don't leave it behind.
+        if (IsReleased) Dispose();
+    }
+
+    public bool IsReleased => Volatile.Read(ref _lease) is null;
+
+    /// <summary>Ends the start's lease. Only the first call does anything, so every place that sees the stream show up or end can call it.</summary>
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref _lease, null)?.Dispose();
+        Interlocked.Exchange(ref _expiry, null)?.Dispose();
+    }
+}

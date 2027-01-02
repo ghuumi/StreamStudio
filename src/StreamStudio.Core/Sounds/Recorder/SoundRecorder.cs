@@ -77,6 +77,7 @@ public sealed class SoundRecorder : ISoundRecorder
     private readonly ILogger<SoundRecorder> _logger;
     private readonly Lock _gate = new();
     private RecorderSession? _session;
+    private int _copiesPending;
     private bool _stopped;
     private bool _updateHeld;
 
@@ -168,57 +169,78 @@ public sealed class SoundRecorder : ISoundRecorder
             return null;
         }
 
-        RecordedSound? sound;
+        RecordedSound? sound = null;
+        var copyPending = false;
         try
         {
-            using var registration = cancellationToken.Register(session.Cancel);
-            _ = Task.Run(CleanUpOldRecordings, CancellationToken.None);
-            _logger.LogInformation("Recorder opened");
-            Changed?.Invoke(this, EventArgs.Empty);
-            _host.Open(session);
-            _ = StartAsync(session);
-            sound = await session.Completion.ConfigureAwait(false);
+            try
+            {
+                using var registration = cancellationToken.Register(session.Cancel);
+                _ = Task.Run(CleanUpOldRecordings, CancellationToken.None);
+                _logger.LogInformation("Recorder opened");
+                Changed?.Invoke(this, EventArgs.Empty);
+                _host.Open(session);
+                _ = StartAsync(session);
+                sound = await session.Completion.ConfigureAwait(false);
+            }
+            finally
+            {
+                session.Dispose();
+                try
+                {
+                    _host.Close();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Couldn't close the recorder window");
+                }
+
+                // Only now can another recording begin, so its window can't be closed by the end of this one. In the
+                // same step, a saved recording is noted as still to be copied, so an update can't take hold in between.
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_session, session))
+                    {
+                        _session = null;
+                    }
+
+                    if (sound is not null)
+                    {
+                        _copiesPending++;
+                        copyPending = true;
+                    }
+                }
+
+                _logger.LogInformation("Recorder closed");
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+
+            if (sound is not null)
+            {
+                if (groups is not null) sound.SoundboardGroupId = groups.GroupId;
+                await KeepCopyAsync(sound).ConfigureAwait(false);
+            }
+
+            return sound;
         }
         finally
         {
-            session.Dispose();
-            try
+            if (copyPending)
             {
-                _host.Close();
+                lock (_gate) _copiesPending--;
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Couldn't close the recorder window");
-            }
-
-            // Only now can another recording begin, so its window can't be closed by the end of this one.
-            lock (_gate)
-            {
-                if (ReferenceEquals(_session, session))
-                {
-                    _session = null;
-                }
-            }
-
-            _logger.LogInformation("Recorder closed");
-            Changed?.Invoke(this, EventArgs.Empty);
         }
-
-        if (sound is not null)
-        {
-            if (groups is not null) sound.SoundboardGroupId = groups.GroupId;
-            await KeepCopyAsync(sound).ConfigureAwait(false);
-        }
-
-        return sound;
     }
 
-    /// <summary>Prevents a new recording during update approval and scheduling, unless one is already open.</summary>
+    /// <summary>
+    /// Prevents a new recording during update approval and scheduling, unless one is already open or the copy of one she
+    /// just saved is still being made.
+    /// </summary>
     public bool TryHoldForUpdate()
     {
         lock (_gate)
         {
-            if (_stopped || _updateHeld || _session is not null) return false;
+            if (_stopped || _updateHeld || _session is not null || _copiesPending > 0) return false;
             _updateHeld = true;
             return true;
         }

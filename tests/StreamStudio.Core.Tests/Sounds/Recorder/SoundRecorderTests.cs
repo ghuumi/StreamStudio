@@ -200,6 +200,95 @@ public sealed class SoundRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_is_refused_while_a_saved_recording_is_still_being_copied_to_my_recordings()
+    {
+        var library = new SlowRecordingLibrary();
+        var recorder = NewRecorder(library);
+
+        var recording = await SaveWithoutWaitingAsync(recorder, "Boss pull");
+        SessionRig.WaitFor(() => library.Started == 1, "the copy to begin");
+
+        Assert.False(recorder.IsOpen);
+        Assert.False(recorder.TryHoldForUpdate());
+
+        library.LetOneFinish();
+        var sound = await recording;
+
+        Assert.NotNull(sound);
+        try
+        {
+            Assert.Equal("Boss pull", Assert.Single(library.Kept.Added).Name);
+            Assert.True(recorder.TryHoldForUpdate());
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
+
+    [Fact]
+    public async Task Update_waits_for_every_saved_recording_that_is_still_being_copied()
+    {
+        var library = new SlowRecordingLibrary();
+        var recorder = NewRecorder(library);
+        var first = await SaveWithoutWaitingAsync(recorder, "First");
+        SessionRig.WaitFor(() => library.Started == 1, "the first copy to begin");
+        var second = await SaveWithoutWaitingAsync(recorder, "Second");
+        SessionRig.WaitFor(() => library.Started == 2, "the second copy to begin");
+
+        library.LetOneFinish();
+        await Task.WhenAny(first, second);
+
+        Assert.False(recorder.TryHoldForUpdate());
+
+        library.LetOneFinish();
+        var sounds = await Task.WhenAll(first, second);
+
+        try
+        {
+            Assert.True(recorder.TryHoldForUpdate());
+        }
+        finally
+        {
+            foreach (var sound in sounds) sound?.Discard();
+        }
+    }
+
+    [Fact]
+    public async Task Update_is_not_kept_waiting_by_a_saved_recording_that_could_not_be_copied()
+    {
+        var library = new FakeRecordingLibrary { AddThrows = new InvalidOperationException("No room.") };
+        var recorder = NewRecorder(library);
+
+        var sound = await RecordAndSaveAsync(recorder, "Boss pull");
+
+        try
+        {
+            Assert.Equal(RecordingProblem.CouldNotAccess, sound.LibraryProblem);
+            Assert.True(recorder.TryHoldForUpdate());
+        }
+        finally
+        {
+            sound.Discard();
+        }
+    }
+
+    [Fact]
+    public async Task Update_is_not_kept_waiting_when_the_recorder_fails_after_a_recording_was_saved()
+    {
+        var recorder = NewRecorder();
+        recorder.Changed += (_, _) =>
+        {
+            if (!recorder.IsOpen) throw new InvalidOperationException("Something listening failed.");
+        };
+
+        var recording = await SaveWithoutWaitingAsync(recorder);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => recording);
+        Assert.True(recorder.TryHoldForUpdate());
+    }
+
+    [Fact]
     public async Task Update_hold_prevents_new_recordings_and_can_be_released()
     {
         Assert.True(_recorder.TryHoldForUpdate());
@@ -472,8 +561,8 @@ public sealed class SoundRecorderTests : IDisposable
         await recording;
     }
 
-    private SoundRecorder NewRecorder() =>
-        new(_factory, _catalog, _host, _settings, _paths, _library, _time, NullLogger<SoundRecorder>.Instance);
+    private SoundRecorder NewRecorder(IRecordingLibrary? library = null) =>
+        new(_factory, _catalog, _host, _settings, _paths, library ?? _library, _time, NullLogger<SoundRecorder>.Instance);
 
     /// <summary>Opens the recorder; the window is opened by the time the call returns.</summary>
     private (Task<RecordedSound?> Recording, RecorderSession Session) Open(CancellationToken cancellationToken = default, SoundRecorder? recorder = null)
@@ -484,6 +573,16 @@ public sealed class SoundRecorderTests : IDisposable
 
     /// <summary>Records a second of a tone, names it and saves it, as she would; what the page would be handed comes back.</summary>
     private async Task<RecordedSound> RecordAndSaveAsync(SoundRecorder? recorder = null, string? name = null)
+    {
+        var recording = await SaveWithoutWaitingAsync(recorder, name);
+        return await recording ?? throw new InvalidOperationException("Nothing was saved.");
+    }
+
+    /// <summary>
+    /// Records and saves as <see cref="RecordAndSaveAsync"/> does, but comes back as soon as it's saved, with the request
+    /// still going: the recorder may be copying what she saved yet.
+    /// </summary>
+    private async Task<Task<RecordedSound?>> SaveWithoutWaitingAsync(SoundRecorder? recorder = null, string? name = null)
     {
         var micsBefore = _factory.Opened(RecorderSource.Microphone);
         var (recording, session) = Open(default, recorder);
@@ -506,7 +605,7 @@ public sealed class SoundRecorderTests : IDisposable
         }
 
         await session.SaveAsync();
-        return await recording ?? throw new InvalidOperationException("Nothing was saved.");
+        return recording;
     }
 
     private FakeAudioInput ListeningToMicrophone()
@@ -547,5 +646,60 @@ public sealed class SoundRecorderTests : IDisposable
 
         Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow - age);
         return folder;
+    }
+
+    /// <summary>My recordings in which every copy waits until a test lets it finish, so the recorder can be looked at while a copy is being made.</summary>
+    private sealed class SlowRecordingLibrary : IRecordingLibrary
+    {
+        private readonly SemaphoreSlim _finish = new(0);
+        private int _started;
+
+        /// <summary>What has been kept, once the copies have finished.</summary>
+        public FakeRecordingLibrary Kept { get; } = new();
+
+        /// <summary>How many copies have begun.</summary>
+        public int Started => Volatile.Read(ref _started);
+
+        /// <summary>Lets one of the copies that are waiting finish.</summary>
+        public void LetOneFinish() => _finish.Release();
+
+        public async Task<RecordingResult> AddAsync(string wavPath, string name)
+        {
+            Interlocked.Increment(ref _started);
+            await _finish.WaitAsync();
+            return await Kept.AddAsync(wavPath, name);
+        }
+
+        public event EventHandler? Changed
+        {
+            add => Kept.Changed += value;
+            remove => Kept.Changed -= value;
+        }
+
+        public bool IsLoaded => Kept.IsLoaded;
+
+        public int Count => Kept.Count;
+
+        public IReadOnlyList<SavedRecording> List() => Kept.List();
+
+        public Task PrepareAsync() => Kept.PrepareAsync();
+
+        public Task<RecordingResult> RenameAsync(string id, string name) => Kept.RenameAsync(id, name);
+
+        public Task<RecordingResult> DeleteAsync(string id) => Kept.DeleteAsync(id);
+
+        public Task<RecordingResult> TrashAsync(string id) => Kept.TrashAsync(id);
+
+        public Task<RecordingResult> RestoreAsync(SavedRecording recording) => Kept.RestoreAsync(recording);
+
+        public Task DiscardTrashedAsync(string id) => Kept.DiscardTrashedAsync(id);
+
+        public bool IsTrashed(string id) => Kept.IsTrashed(id);
+
+        public Task<RecordingUse> OpenForUseAsync(string id) => Kept.OpenForUseAsync(id);
+
+        public Task<RecordingAudio> ReadAudioAsync(string id) => Kept.ReadAudioAsync(id);
+
+        public Task<ImportOutcome> ImportFilesAsync(IReadOnlyList<ImportCandidate> candidates) => Kept.ImportFilesAsync(candidates);
     }
 }

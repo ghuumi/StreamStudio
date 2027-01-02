@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.App;
 using StreamStudio.App.Shell;
+using StreamStudio.Core.Obs;
+using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 
 namespace StreamStudio.IntegrationTests.Updates;
@@ -46,7 +48,7 @@ public sealed class AppUpdateServiceTests
         async Task<bool> FinishAfterEditorAsync()
         {
             await editor.Task;
-            return UpdateRestartCommit.TrySchedule(
+            return await UpdateRestartCommit.TryScheduleAsync(
                 activity,
                 approval,
                 () => scheduled++);
@@ -66,7 +68,7 @@ public sealed class AppUpdateServiceTests
     [Theory]
     [InlineData(StudioBusy.Streaming)]
     [InlineData(StudioBusy.Recording)]
-    public void Final_approval_and_scheduling_block_new_in_app_starts(StudioBusy kind)
+    public async Task Final_approval_and_scheduling_block_new_in_app_starts(StudioBusy kind)
     {
         using var activity = new GateBackedActivity();
         activity.SetBusy(kind);
@@ -74,7 +76,7 @@ public sealed class AppUpdateServiceTests
         var scheduled = 0;
         activity.OnBusyRead = () => AssertAllStartsBlocked(activity);
 
-        var committed = UpdateRestartCommit.TrySchedule(
+        var committed = await UpdateRestartCommit.TryScheduleAsync(
             activity,
             approval,
             () =>
@@ -101,7 +103,7 @@ public sealed class AppUpdateServiceTests
         async Task<bool> FinishAfterEditorAsync()
         {
             await editor.Task;
-            return UpdateRestartCommit.TrySchedule(activity, approval, () => scheduled++);
+            return await UpdateRestartCommit.TryScheduleAsync(activity, approval, () => scheduled++);
         }
 
         var finish = FinishAfterEditorAsync();
@@ -113,6 +115,205 @@ public sealed class AppUpdateServiceTests
         Assert.Equal(0, scheduled);
         start.Dispose();
         AssertStartAllowed(activity, kind);
+    }
+
+    [Fact]
+    public async Task An_obs_stream_that_became_uncontrolled_during_editor_approval_keeps_the_app_open()
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var settings = new AppSettings();
+        var obs = new FakeObs();
+        var guard = Guard(obs, settings);
+        var scheduled = 0;
+
+        // Approved while Stream Studio could end OBS's stream; not any more by the time ReelForge has closed.
+        settings.Obs.ControlStreaming = false;
+
+        Assert.False(await Commit(activity, approval, () => scheduled++, guard));
+        Assert.Equal(0, scheduled);
+        Assert.Equal(0, obs.Stops);
+        Assert.Equal(UpdateObsStreamCheck.NeedsStopInObs, guard.Result);
+        AssertStartAllowed(activity, StudioBusy.Streaming);
+    }
+
+    [Fact]
+    public async Task A_controlled_obs_stream_is_ended_before_the_updater_is_scheduled()
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var steps = new List<string>();
+        var startsBlockedWhileEnding = false;
+        var obs = new FakeObs
+        {
+            OnStop = _ =>
+            {
+                startsBlockedWhileEnding = !activity.TryBeginStart(StudioBusy.Streaming, out var lease);
+                lease?.Dispose();
+                steps.Add("stop");
+                return Task.CompletedTask;
+            },
+        };
+        var guard = Guard(obs, new AppSettings());
+
+        Assert.True(await Commit(activity, approval, () => steps.Add("schedule"), guard));
+
+        Assert.Equal(new[] { "stop", "schedule" }, steps);
+        Assert.True(startsBlockedWhileEnding);
+        Assert.True(guard.EndedStream);
+        Assert.False(obs.Status.Streaming);
+        AssertAllStartsBlocked(activity);
+    }
+
+    [Fact]
+    public async Task The_updater_waits_until_obs_reports_the_stream_ended()
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var steps = new List<string>();
+        var obs = new FakeObs { StopEndsStream = false };
+        obs.OnStop = token =>
+        {
+            steps.Add("stop");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(150);
+                steps.Add("ended");
+                obs.EndStream();
+            });
+            return Task.CompletedTask;
+        };
+
+        Assert.True(await Commit(activity, approval, () => steps.Add("schedule"), Guard(obs, new AppSettings())));
+
+        Assert.Equal(new[] { "stop", "ended", "schedule" }, steps);
+    }
+
+    public enum ObsStopProblem { Rejected, NeverAnswers, KeepsStreaming, ConnectionDrops }
+
+    [Theory]
+    [InlineData(ObsStopProblem.Rejected)]
+    [InlineData(ObsStopProblem.NeverAnswers)]
+    [InlineData(ObsStopProblem.KeepsStreaming)]
+    [InlineData(ObsStopProblem.ConnectionDrops)]
+    public async Task A_stream_that_obs_does_not_end_keeps_the_app_open(ObsStopProblem problem)
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var obs = new FakeObs();
+        switch (problem)
+        {
+            case ObsStopProblem.Rejected:
+                obs.OnStop = _ => Task.FromException(new ObsException("OBS didn't answer in time. Try again."));
+                break;
+            case ObsStopProblem.NeverAnswers:
+                obs.OnStop = cancellation => Task.Delay(Timeout.Infinite, cancellation);
+                break;
+            case ObsStopProblem.KeepsStreaming:
+                obs.StopEndsStream = false;
+                break;
+            case ObsStopProblem.ConnectionDrops:
+                obs.StopEndsStream = false;
+                obs.OnStop = _ =>
+                {
+                    obs.Disconnect();
+                    return Task.CompletedTask;
+                };
+                break;
+        }
+
+        var guard = Guard(obs, new AppSettings(), endLimit: TimeSpan.FromMilliseconds(300));
+        var scheduled = 0;
+
+        Assert.False(await Commit(activity, approval, () => scheduled++, guard));
+
+        Assert.Equal(0, scheduled);
+        Assert.Equal(1, obs.Stops);
+        Assert.Equal(UpdateObsStreamCheck.CouldNotEndStream, guard.Result);
+        Assert.False(guard.EndedStream);
+        AssertStartAllowed(activity, StudioBusy.Streaming);
+    }
+
+    [Fact]
+    public async Task A_failed_updater_after_the_stream_ended_propagates_and_releases_the_block()
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var obs = new FakeObs();
+        var guard = Guard(obs, new AppSettings());
+        var failure = new IOException("Updater missing.");
+
+        var thrown = await Assert.ThrowsAsync<IOException>(() => Commit(activity, approval, () => throw failure, guard));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(1, obs.Stops);
+        Assert.True(guard.EndedStream);
+        AssertStartAllowed(activity, StudioBusy.Streaming);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_built_in_engine_and_an_idle_obs_are_left_to_clean_up(bool builtInEngineStreaming)
+    {
+        using var activity = new GateBackedActivity();
+        var kind = builtInEngineStreaming ? StudioBusy.Streaming : StudioBusy.Nothing;
+        activity.SetBusy(kind);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(kind);
+        var obs = new FakeObs();
+        var settings = new AppSettings();
+        if (builtInEngineStreaming) settings.VideoEngine = VideoEngineKind.BuiltIn;
+        else obs.EndStream();
+        var guard = Guard(obs, settings);
+        var scheduled = 0;
+
+        Assert.True(await Commit(activity, approval, () => scheduled++, guard));
+
+        Assert.Equal(1, scheduled);
+        Assert.Equal(0, obs.Stops);
+        Assert.False(guard.EndedStream);
+    }
+
+    [Fact]
+    public async Task The_stream_is_not_ended_when_another_check_refuses_the_update()
+    {
+        using var activity = new GateBackedActivity();
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        activity.SetBusy(StudioBusy.Streaming | StudioBusy.Recording);
+        var obs = new FakeObs();
+        var guard = Guard(obs, new AppSettings());
+        var scheduled = 0;
+
+        Assert.False(await Commit(activity, approval, () => scheduled++, guard));
+
+        Assert.Equal(0, scheduled);
+        Assert.Equal(0, obs.Stops);
+        Assert.True(obs.Status.Streaming);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(200, 1)]
+    public async Task Ending_the_stream_gets_only_the_time_the_quit_has_left(int millisecondsLeft, int expectedStops)
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(StudioBusy.Streaming);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(StudioBusy.Streaming);
+        var obs = new FakeObs { OnStop = cancellation => Task.Delay(Timeout.Infinite, cancellation) };
+        var guard = Guard(obs, new AppSettings(), endLimit: TimeSpan.FromSeconds(30), timeAvailable: () => TimeSpan.FromMilliseconds(millisecondsLeft));
+        var scheduled = 0;
+
+        var committed = await Commit(activity, approval, () => scheduled++, guard).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(committed);
+        Assert.Equal(0, scheduled);
+        Assert.Equal(expectedStops, obs.Stops);
+        Assert.Equal(UpdateObsStreamCheck.CouldNotEndStream, guard.Result);
     }
 
     [Fact]
@@ -284,7 +485,54 @@ public sealed class AppUpdateServiceTests
         lease.Dispose();
     }
 
+    private static UpdateObsStreamGuard Guard(
+        FakeObs obs,
+        AppSettings settings,
+        TimeSpan? endLimit = null,
+        Func<TimeSpan>? timeAvailable = null) =>
+        new(obs, () => settings, NullLogger.Instance, endLimit, timeAvailable);
+
+    private static Task<bool> Commit(
+        GateBackedActivity activity,
+        UpdateRestartApproval approval,
+        Action schedule,
+        UpdateObsStreamGuard guard) =>
+        UpdateRestartCommit.TryScheduleAsync(activity, approval, schedule, guard.AllowsScheduleAsync);
+
     private sealed record TestPackage(string Release) : AppUpdatePackage(Release);
+
+    private sealed class FakeObs : IObsController
+    {
+        private volatile ObsStatus _status = ObsStatus.Disconnected with { State = ObsConnectionState.Connected, Streaming = true };
+
+        public int Stops { get; private set; }
+        public bool StopEndsStream { get; set; } = true;
+        public Func<CancellationToken, Task>? OnStop { get; set; }
+
+        public ObsStatus Status => _status;
+        public bool HasBackup => false;
+        public event EventHandler? StatusChanged;
+
+        public void EndStream() => _status = _status with { Streaming = false };
+
+        public void Disconnect() => _status = ObsStatus.Disconnected;
+
+        public async Task StopStreamingAsync(CancellationToken cancellationToken = default)
+        {
+            Stops++;
+            if (OnStop is { } stop) await stop(cancellationToken);
+            if (StopEndsStream) EndStream();
+        }
+
+        public Task<ObsStatus> ConnectAsync(CancellationToken cancellationToken = default) => Task.FromResult(Status);
+        public Task<ObsStatus> TestConnectionAsync(string host, int port, string? password, CancellationToken cancellationToken = default) => Task.FromResult(Status);
+        public Task DisconnectAsync() => Task.CompletedTask;
+        public Task StartStreamingAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<ObsSetupResult> SetUpAsync(ObsSetupOptions options, IProgress<ObsSetupStep>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ObsSetupResult(true, [], []));
+        public Task<bool> RestoreBackupAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
 
     private sealed class FakeUpdateClient : IAppUpdateClient
     {

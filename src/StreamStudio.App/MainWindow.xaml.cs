@@ -269,7 +269,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
         if (UpdateRequiresObsStop(reason, _obs?.Status.Streaming == true,
                 _settings.Current.UsesBuiltInEngine(), _settings.Current.Obs.ControlStreaming))
         {
-            MessageBox.Show("Stop streaming in OBS before restarting Stream Studio to update.", "Stop streaming in OBS", MessageBoxButton.OK, MessageBoxImage.Information);
+            TellToStopStreamingInObs();
             return false;
         }
 
@@ -294,7 +294,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
     internal static bool StopsStreamBeforeQuit(QuitReason reason, bool endStream, bool commitsUpdate) =>
         endStream || (reason == QuitReason.Update && commitsUpdate);
 
-    private Task<bool> QuitAsync(
+    private async Task<bool> QuitAsync(
         bool endStream,
         QuitReason reason = QuitReason.User,
         Action? scheduleUpdate = null,
@@ -304,16 +304,59 @@ public sealed partial class MainWindow : Window, IMainWindowController
         if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
         {
             var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-            if (answer != MessageBoxResult.OK) return Task.FromResult(false);
+            if (answer != MessageBoxResult.OK) return false;
             updateApproval = updateApproval?.Approve(StudioBusy.Recording);
         }
 
-        Func<Task<bool>>? commitUpdate = scheduleUpdate is { } schedule && updateApproval is { } approval
-            ? () => Task.FromResult(UpdateRestartCommit.TrySchedule(_activity, approval, schedule))
-            : null;
+        UpdateObsStreamGuard? obsStream = null;
+        Func<Task<bool>>? commitUpdate = null;
+        if (scheduleUpdate is { } schedule && updateApproval is { } approval)
+        {
+            // The quit's time limit counts from the request, which is now, so ending the stream only gets what's left of it.
+            var plan = QuitPlan.For(reason);
+            var asked = System.Diagnostics.Stopwatch.GetTimestamp();
+            var guard = new UpdateObsStreamGuard(_obs, () => _settings.Current, _logger,
+                timeAvailable: () => plan.CleanUpWait(plan.EndBy - System.Diagnostics.Stopwatch.GetElapsedTime(asked)));
+            obsStream = guard;
+            commitUpdate = () => CommitUpdateAsync(approval, schedule, guard);
+        }
+
         Func<Task>? beforeCleanup = StopsStreamBeforeQuit(reason, endStream, commitUpdate is not null) ? StopStreamBeforeQuitAsync : null;
-        return ((App)Application.Current).ShutdownGracefullyAsync(reason, beforeCleanup, commitUpdate);
+        var quit = await ((App)Application.Current).ShutdownGracefullyAsync(reason, beforeCleanup, commitUpdate);
+
+        // Only now, with the quit's time limit and the block on new starts gone.
+        if (!quit && obsStream is not null) ExplainWhyUpdateWaited(obsStream.Result);
+        return quit;
     }
+
+    private async Task<bool> CommitUpdateAsync(UpdateRestartApproval approval, Action schedule, UpdateObsStreamGuard obsStream)
+    {
+        try
+        {
+            return await UpdateRestartCommit.TryScheduleAsync(_activity, approval, schedule, obsStream.AllowsScheduleAsync);
+        }
+        catch (Exception) when (obsStream.EndedStream)
+        {
+            _logger.LogWarning("The stream in OBS had already ended when the updater couldn't be started.");
+            throw;
+        }
+    }
+
+    private static void ExplainWhyUpdateWaited(UpdateObsStreamCheck check)
+    {
+        switch (check)
+        {
+            case UpdateObsStreamCheck.NeedsStopInObs:
+                TellToStopStreamingInObs();
+                break;
+            case UpdateObsStreamCheck.CouldNotEndStream:
+                MessageBox.Show("Stream Studio couldn't end your stream in OBS, so it didn't restart to update. Stop streaming in OBS, then try again.", "Couldn't end your stream", MessageBoxButton.OK, MessageBoxImage.Information);
+                break;
+        }
+    }
+
+    private static void TellToStopStreamingInObs() =>
+        MessageBox.Show("Stop streaming in OBS before restarting Stream Studio to update.", "Stop streaming in OBS", MessageBoxButton.OK, MessageBoxImage.Information);
 
     private async Task StopStreamBeforeQuitAsync()
     {
