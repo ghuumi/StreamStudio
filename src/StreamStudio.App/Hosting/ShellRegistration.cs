@@ -16,6 +16,7 @@ using StreamStudio.Core.Recording;
 using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Sounds;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 
 namespace StreamStudio.App.Hosting;
 
@@ -93,6 +94,7 @@ public static class ShellRegistration
         services.AddSingleton(sp => new MainWindow(
             sp,
             sp.GetRequiredService<AppPaths>(),
+            sp.GetRequiredService<IStudioService>(),
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredService<IRelayEngine>(),
             sp.GetRequiredService<IStudioActivityGate>(),

@@ -99,7 +99,7 @@ public static class ShallotBroadcast
         ArgumentNullException.ThrowIfNull(shallot);
         ArgumentNullException.ThrowIfNull(item);
         var graphics = shallot.Graphics;
-        var theme = ShallotThemes.Get(graphics.Theme);
+        var theme = ShallotThemes.Get(graphics.Theme, studio.Brand);
         if (includeBug && !graphics.UseNetworkBug && hideDisabled)
         {
             Hide(studio, graphics.NetworkBugTextId);

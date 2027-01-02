@@ -1,9 +1,11 @@
 using System.Reflection;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using StreamStudio.Core.Branding;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Engine.Import;
 using StreamStudio.Core.Engine.Import.Reimport;
+using StreamStudio.Core.History;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Presentation.Changes;
@@ -12,6 +14,7 @@ using StreamStudio.Core.Presentation.Logging;
 using StreamStudio.Core.Presentation.Studio;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
+using StreamStudio.Core.Shallot;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
@@ -70,11 +73,14 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     private readonly ILogHistory _logs;
     private readonly ICrashReportWriter _crashes;
     private readonly ISecretMasker _masker;
+    private readonly IShallotService? _shallot;
+    private readonly IUndoHistory? _history;
     private readonly ILogger<SettingsPageModel> _logger;
     private readonly TimeProvider _time;
     private readonly IDisposable _obsWatch;
     private int _savedClipSecondsBefore;
     private int _savedClipSecondsAfter;
+    private string _brandKey;
 
     public SettingsPageModel(
         ISettingsService settings,
@@ -94,7 +100,9 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
         ICrashReportWriter crashes,
         ISecretMasker masker,
         ILogger<SettingsPageModel> logger,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        IShallotService? shallot = null,
+        IUndoHistory? history = null)
         : base(new SettingsPageState(
             null,
             null,
@@ -122,11 +130,15 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
         _logs = logs;
         _crashes = crashes;
         _masker = masker;
+        _shallot = shallot;
+        _history = history;
         _logger = logger;
         _savedClipSecondsBefore = settings.Current.StreamRecording.ClipSecondsBefore;
         _savedClipSecondsAfter = settings.Current.StreamRecording.ClipSecondsAfter;
+        _brandKey = BrandKey(studio.Current.Brand);
 
         settings.Changed += OnSettingsChanged;
+        studio.Changed += OnStudioChanged;
         tools.Changed += OnAnyChanged;
         relay.StatusChanged += OnAnyChanged;
         activity.Changed += OnAnyChanged;
@@ -137,6 +149,7 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     }
 
     public AppSettings Current => _settings.Current;
+    public BrandForgeKit? Brand => _studio.Current.Brand;
     public string? LoadWarning => _settings.LoadWarning ?? _secrets.LoadWarning ?? _studio.LoadWarning;
     public bool BuiltIn => _settings.Current.UsesBuiltInEngine();
     public bool Live => _activity.Busy != StudioBusy.Nothing;
@@ -240,6 +253,60 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     }
 
     public void SetTheme(string? value) { if (Enum.TryParse<ThemePreference>(value, out var theme)) _settings.Update(s => s.Theme = theme, HistoryWords.ChangedTheme); }
+
+    public async Task ImportBrandForgeKitAsync(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).Length > BrandForgeKit.MaxJsonBytes)
+            {
+                UpdateWhileOpen(s => s with { Message = SettingsPageWords.BrandForgeKitTooLarge });
+                return;
+            }
+
+            var json = await File.ReadAllBytesAsync(path);
+            if (!BrandForgeKit.TryRead(json, out var kit, out var problem) || kit is null)
+            {
+                UpdateWhileOpen(s => s with { Message = problem?.Message ?? SettingsPageWords.BrandForgeKitInvalid });
+                return;
+            }
+
+            using (var group = _history?.BeginGroup(HistoryAreas.Branding, HistoryWords.AppliedBrandForgeKit))
+            {
+                _studio.Update(StudioAreas.All, state => kit.ApplyTo(state), HistoryWords.AppliedBrandForgeKit);
+                _shallot?.Edit(state => state.Graphics.Theme = ShallotThemes.BrandForgeId);
+            }
+            UpdateWhileOpen(s => s with { Message = SettingsPageWords.AppliedBrandForgeKit(kit.Name) });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "The BrandForge kit could not be read");
+            UpdateWhileOpen(s => s with { Message = SettingsPageWords.BrandForgeKitReadFailed });
+        }
+    }
+
+    public void ApplyBrandForgeKit()
+    {
+        var brand = _studio.Current.Brand;
+        if (brand is null) return;
+        _studio.Update(StudioAreas.All, brand.ApplyTo, HistoryWords.ReappliedBrandForgeKit);
+        UpdateWhileOpen(s => s with { Message = SettingsPageWords.AppliedBrandForgeKit(brand.Name) });
+    }
+
+    public void RemoveBrandForgeKit()
+    {
+        if (_studio.Current.Brand is null) return;
+        using (var group = _history?.BeginGroup(HistoryAreas.Branding, HistoryWords.RemovedBrandForgeKit))
+        {
+            _studio.Update(StudioAreas.All, state => state.Brand = null, HistoryWords.RemovedBrandForgeKit);
+            _shallot?.Edit(state =>
+            {
+                if (state.Graphics.Theme == ShallotThemes.BrandForgeId)
+                    state.Graphics.Theme = ShallotThemes.Default.Id;
+            });
+        }
+        UpdateWhileOpen(s => s with { Message = SettingsPageWords.BrandForgeKitRemoved });
+    }
 
     public void SetCloseWindow(string? value) { if (Enum.TryParse<CloseWindowAction>(value, out var action)) _settings.Update(s => s.CloseWindow = action, HistoryWords.ChangedCloseBehaviour); }
 
@@ -406,6 +473,7 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     {
         if (!Close()) return;
         _settings.Changed -= OnSettingsChanged;
+        _studio.Changed -= OnStudioChanged;
         _tools.Changed -= OnAnyChanged;
         _relay.StatusChanged -= OnAnyChanged;
         _activity.Changed -= OnAnyChanged;
@@ -450,6 +518,17 @@ public sealed class SettingsPageModel : PageModel<SettingsPageState>, IDisposabl
     }
 
     private void OnObsProcessChanged(object? sender, EventArgs e) => UpdateWhileOpen(s => s with { ObsOpen = _obsProcess.Status.IsRunning });
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
+    {
+        var key = BrandKey(_studio.Current.Brand);
+        if (string.Equals(key, _brandKey, StringComparison.Ordinal)) return;
+        _brandKey = key;
+        RaiseChanged();
+    }
+
+    private static string BrandKey(BrandForgeKit? brand) =>
+        brand is null ? "" : brand.Name + "\n" + brand.SourceId + "\n" + brand.CssVariables();
 
     private void OnSettingsChanged(object? sender, EventArgs e)
     {

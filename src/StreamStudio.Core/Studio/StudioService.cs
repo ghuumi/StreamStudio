@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Alerts;
+using StreamStudio.Core.Branding;
 using StreamStudio.Core.History;
 using StreamStudio.Core.Storage;
 
@@ -35,6 +36,7 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
     internal static StudioState Normalize(StudioState state)
     {
         state.SchemaVersion = Math.Max(1, state.SchemaVersion);
+        state.Brand = BrandForgeKit.Normalize(state.Brand);
         state.Soundboards ??= [];
         state.SoundTagGroups ??= [];
         state.Stickers ??= [];
@@ -161,6 +163,9 @@ internal sealed class StudioService : JsonStateStore<StudioState>, IStudioServic
         state.Chat.FadeAfterSeconds = Math.Max(0, state.Chat.FadeAfterSeconds);
         state.Chat.BotNames ??= [];
         state.Chat.BlockedUsers ??= [];
+        state.Chat.FontFamily = string.IsNullOrWhiteSpace(state.Chat.FontFamily)
+            ? "Segoe UI"
+            : state.Chat.FontFamily.Trim();
         NormalizeAlerts(state);
         NormalizeStickerTriggers(state);
         return state;

@@ -147,13 +147,15 @@ internal sealed class ShallotService : JsonStateStore<ShallotState>, IShallotSer
         state.Graphics.TickerSpeed = double.IsFinite(state.Graphics.TickerSpeed)
             ? Math.Clamp(state.Graphics.TickerSpeed, 30, 320)
             : 120;
-        state.Graphics.Theme = ShallotThemes.Get(state.Graphics.Theme).Id;
+        state.Graphics.Theme = ShallotThemes.IsKnown(state.Graphics.Theme)
+            ? state.Graphics.Theme
+            : ShallotThemes.Default.Id;
         state.Graphics.NetworkBugTextId = CleanId(state.Graphics.NetworkBugTextId);
         state.Graphics.LowerThirdTextId = CleanId(state.Graphics.LowerThirdTextId);
         state.Graphics.TickerTextId = CleanId(state.Graphics.TickerTextId);
-        state.Graphics.NetworkBugStyledWith = ShallotThemes.Find(state.Graphics.NetworkBugStyledWith)?.Id;
-        state.Graphics.LowerThirdStyledWith = ShallotThemes.Find(state.Graphics.LowerThirdStyledWith)?.Id;
-        state.Graphics.TickerStyledWith = ShallotThemes.Find(state.Graphics.TickerStyledWith)?.Id;
+        state.Graphics.NetworkBugStyledWith = ShallotThemes.IsKnown(state.Graphics.NetworkBugStyledWith) ? state.Graphics.NetworkBugStyledWith : null;
+        state.Graphics.LowerThirdStyledWith = ShallotThemes.IsKnown(state.Graphics.LowerThirdStyledWith) ? state.Graphics.LowerThirdStyledWith : null;
+        state.Graphics.TickerStyledWith = ShallotThemes.IsKnown(state.Graphics.TickerStyledWith) ? state.Graphics.TickerStyledWith : null;
 
         state.Prompter.FontSize = double.IsFinite(state.Prompter.FontSize)
             ? Math.Clamp(state.Prompter.FontSize, 28, 80)

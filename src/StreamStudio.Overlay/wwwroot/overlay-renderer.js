@@ -253,6 +253,7 @@
     resize(ctx);
     drawSafeZone(ctx);
     if (!ctx.state) { return; }
+    applyBrand(ctx);
     var stamp = sceneStamp(ctx);
     ctx.sceneChanged = ctx.sceneStamp !== undefined && ctx.sceneStamp !== stamp;
     ctx.sceneStamp = stamp;
@@ -264,6 +265,67 @@
     if (chatKey(ctx) !== ctx.chatKey) { renderChat(ctx); }
     renderScreen(ctx);
     updateTimers(ctx);
+  }
+
+  function applyBrand(ctx) {
+    var brand = ctx.state && ctx.state.brand;
+    ctx.root.classList.toggle('has-brand-kit', !!brand);
+    var dark = brand && brand.dark;
+    var typography = brand && brand.typography;
+    var shadow = brand && brand.shadow;
+    var radius = brand && brand.radius;
+    var values = {};
+    if (dark && typography && radius && shadow) {
+      values['--ss-brand-surface'] = validHex(dark.surface) ? dark.surface : null;
+      values['--ss-brand-ink'] = validHex(dark.ink) ? dark.ink : null;
+      values['--ss-brand-accent'] = validHex(dark.accent) ? dark.accent : null;
+      values['--ss-brand-on-accent'] = validHex(dark.onAccent) ? dark.onAccent : null;
+      values['--ss-brand-secondary'] = validHex(brand.secondary) ? brand.secondary : null;
+      values['--ss-brand-surface-82'] = rgba(dark.surface, .82);
+      values['--ss-brand-accent-40'] = rgba(dark.accent, .40);
+      values['--ss-brand-accent-70'] = rgba(dark.accent, .70);
+      values['--ss-brand-accent-94'] = rgba(dark.accent, .94);
+      values['--ss-brand-secondary-94'] = rgba(brand.secondary, .94);
+      values['--ss-brand-heading-font'] = brandFont(typography.heading);
+      values['--ss-brand-body-font'] = brandFont(typography.body);
+      var panel = Number(radius.panel);
+      values['--ss-brand-radius'] = Number.isFinite(panel) && panel >= 0 && panel <= 48 ? panel + 'px' : null;
+      var offset = Number(shadow.offset), blur = Number(shadow.blur), opacity = Number(shadow.opacity);
+      if (Number.isFinite(offset) && Number.isFinite(blur) && Number.isFinite(opacity)
+        && offset >= 0 && offset <= 40 && blur >= 0 && blur <= 80 && opacity >= 0 && opacity <= 1) {
+        values['--ss-brand-shadow'] = '0 ' + offset + 'px ' + blur + 'px rgb(0 0 0 / ' + opacity + ')';
+      }
+    }
+    [
+      '--ss-brand-surface', '--ss-brand-ink', '--ss-brand-accent', '--ss-brand-on-accent',
+      '--ss-brand-secondary', '--ss-brand-heading-font', '--ss-brand-body-font',
+      '--ss-brand-radius', '--ss-brand-shadow', '--ss-brand-surface-82',
+      '--ss-brand-accent-40', '--ss-brand-accent-70', '--ss-brand-accent-94', '--ss-brand-secondary-94'
+    ].forEach(function (name) {
+      var value = values[name];
+      if (value) ctx.root.style.setProperty(name, value);
+      else ctx.root.style.removeProperty(name);
+    });
+  }
+
+  function brandFont(name) {
+    var fonts = {
+      'Manrope': 'sans-serif',
+      'DM Sans': 'sans-serif',
+      'Work Sans': 'sans-serif',
+      'Source Sans 3': 'sans-serif',
+      'Libre Baskerville': 'serif',
+      'Bitter': 'serif',
+      'Fraunces': 'serif',
+      'IBM Plex Mono': 'monospace'
+    };
+    return Object.prototype.hasOwnProperty.call(fonts, name) ? '"' + name + '", ' + fonts[name] : null;
+  }
+
+  function rgba(value, alpha) {
+    if (!validHex(value)) return null;
+    return 'rgba(' + parseInt(value.slice(1, 3), 16) + ',' + parseInt(value.slice(3, 5), 16) + ','
+      + parseInt(value.slice(5, 7), 16) + ',' + alpha + ')';
   }
 
   // Which scene the stage is being drawn for. The stream follows the live scene, so the live scene going on air again
@@ -446,7 +508,10 @@
     var suffix = item.currency || item.unit || '';
     text(inner.querySelector('.ss-goal-label'), item.title + '  ' + item.current + ' / ' + item.target + (suffix ? ' ' + suffix : ''));
     inner.querySelector('.ss-goal-fill').style.width = (pct * 100) + '%';
-    inner.querySelector('.ss-goal-fill').style.background = item.color && item.color !== '#22C55E' ? item.color : 'linear-gradient(90deg, #8B5CF6, #EC4899)';
+    var branded = !!(ctx.state && ctx.state.brand);
+    inner.querySelector('.ss-goal-fill').style.background = branded && item.color
+      ? item.color
+      : item.color && item.color !== '#22C55E' ? item.color : 'linear-gradient(90deg, #8B5CF6, #EC4899)';
     var ringCircle = inner.querySelector('.ss-goal-ring-fill');
     ringCircle.style.stroke = color(item.color, '#22c55e');
     ringCircle.style.strokeDasharray = (pct * 264) + ' 264';
@@ -724,6 +789,7 @@
     layer.textContent = '';
     if (!chat.enabled || !chat.visible) { return; }
     applyBox(layer, chat.box);
+    layer.style.fontFamily = pick(chat.fontFamily, 'var(--ss-brand-body-font, "Segoe UI", sans-serif)');
     layer.style.fontSize = pick(chat.fontSize, 26) + 'px';
     layer.style.background = color(chat.background, 'rgba(0,0,0,.35)');
     for (var i = chatStart(ctx, chat); i < ctx.chatMessages.length; i++) {

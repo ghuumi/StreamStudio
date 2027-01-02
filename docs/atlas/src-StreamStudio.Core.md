@@ -19,6 +19,12 @@
 | [WavFile.cs](../../src/StreamStudio.Core/Audio/WavFile.cs) | Writes a recording as a WAV file: 48,000 a second, stereo, 16 bits. Every player reads it, and so does the media library, which takes sounds by what's inside them. Declares WavFile. |
 | [Waveform.cs](../../src/StreamStudio.Core/Audio/Waveform.cs) | The picture of a recording that she trims by: how loud it is, from start to end. Declares Waveform. |
 
+## src/StreamStudio.Core/Branding
+
+| File | How to read it |
+|---|---|
+| [BrandForgeKit.cs](../../src/StreamStudio.Core/Branding/BrandForgeKit.cs) | Declares BrandForgeKit, BrandForgeKitProblem, BrandForgeThemeColors, BrandForgeTypography, BrandForgeSpacing, BrandForgeRadius, BrandForgeShadow, BrandForgeKitValues, BrandForgeThemeColorOverrides. Methods to explore: TryRead, Normalize, IsValid. |
+
 ## src/StreamStudio.Core/Camera
 
 | File | How to read it |

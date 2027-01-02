@@ -148,6 +148,7 @@ public static class HistoryWords
         HistoryAreas.Screens => "Screens",
         HistoryAreas.Chat => "Chat overlay",
         HistoryAreas.Alerts => "Alerts",
+        HistoryAreas.Branding => "Brand kit",
         HistoryAreas.Settings => "Settings",
         HistoryAreas.Layout => "Layout",
         HistoryAreas.Layouts => "Saved layouts",
@@ -228,6 +229,9 @@ public static class HistoryWords
 
     public const string PrivateLinkNotKept = "Undo can't bring back a private link. Paste it again.";
     public const string ChangedTheme = "Changed the colour theme";
+    public const string AppliedBrandForgeKit = "Imported a BrandForge kit";
+    public const string ReappliedBrandForgeKit = "Applied the BrandForge kit to stream graphics";
+    public const string RemovedBrandForgeKit = "Removed the BrandForge kit";
     public const string ChangedCloseBehaviour = "Changed what closing the window does";
     public const string ChangedVideoQuality = "Changed the video quality";
     public const string ChangedVerticalLook = "Changed the phone-screen layout";

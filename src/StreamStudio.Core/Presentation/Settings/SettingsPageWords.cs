@@ -24,8 +24,15 @@ public static class SettingsPageWords
     public const string ClipWindowEmpty = "Keep at least 1 second in the clip.";
     public const string ClipWindowTooLong = "Keep the whole clip at 5 minutes or less.";
     public const string ClipPhraseProblem = "Use a short phrase, 48 characters or fewer.";
+    public const string BrandForgeKitTooLarge = "That BrandForge kit is too large.";
+    public const string BrandForgeKitInvalid = "That file is not a BrandForge v1 kit.";
+    public const string BrandForgeKitReadFailed = "The BrandForge kit could not be read. Choose it again.";
+    public const string BrandForgeKitRemoved = "The BrandForge kit was removed from the app. Current stream graphics keep their colours until you change them.";
 
     public static string UsingFfmpeg(string? version) => $"Using FFmpeg {version}.";
+
+    public static string AppliedBrandForgeKit(string name) =>
+        $"Applied the “{name}” BrandForge kit. The stream changes can be undone.";
 
     public static string AppliesAfterStop(string saved) => saved + " It applies after you stop.";
 

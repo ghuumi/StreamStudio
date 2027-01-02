@@ -68,6 +68,10 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
             {
                 <option value="@theme.Id">@NewsWords.ThemeName(theme.Id)</option>
             }
+            @if (Studio.Current.Brand is { } brand)
+            {
+                <option value="@ShallotThemes.BrandForgeId">@NewsWords.ThemeName(ShallotThemes.BrandForgeId, brand)</option>
+            }
         </select>
     </label>
     <div class="shallot-mode-switch" role="group" aria-label="Broadcast mode">
@@ -372,7 +376,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private string? _pendingRecordingRundownId;
 
     private ShallotState State => Shallot.Current;
-    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme);
+    private ShallotTheme Theme => ShallotThemes.Get(State.Graphics.Theme, Studio.Current.Brand);
     private ShallotRundownItem? Selected => State.Selected;
     private bool Live => Relay.Status.Phase == RelayPhase.Live;
     private string BroadcastState => State.Mode == ShallotMode.Live
@@ -522,7 +526,7 @@ FORM: Candidate 6: a production cue sheet staged as a three-lane newsroom desk (
     private void SetMode(ShallotMode mode) => UpdateState(state => state.Mode = mode);
 
     private void SetTheme(ChangeEventArgs e) =>
-        UpdateState(state => state.Graphics.Theme = ShallotThemes.Get(e.Value?.ToString()).Id);
+        UpdateState(state => state.Graphics.Theme = ShallotThemes.Get(e.Value?.ToString(), Studio.Current.Brand).Id);
 
     private Task PrepareRecordingAsync()
     {

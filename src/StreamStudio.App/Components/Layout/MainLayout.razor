@@ -9,10 +9,11 @@
 @inject IUiInterop Ui
 @inject IOverlayFeed OverlayFeed
 @inject IToastService Toasts
+@inject IStudioService Studio
 
-<FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="#8B5CF6" />
+<FluentDesignTheme Mode="@ThemeMode" OfficeColor="OfficeColor.Default" CustomColor="@AccentColor" />
 <a class="skip-link" href="#main-content">Skip to content</a>
-<div class="app-shell @ThemeClass">
+<div class="app-shell @ThemeClass @BrandClass" style="@BrandStyle">
     <NavMenu />
     <main class="app-body" id="main-content" tabindex="-1">
         <HistoryButtons />
@@ -51,6 +52,8 @@
 
     private ErrorBoundary? _errorBoundary;
     private ThemePreference _theme;
+    private BrandForgeKit? _brand;
+    private string _brandKey = "";
     private string _path = "";
     private bool _scrollToTop;
 
@@ -62,14 +65,21 @@
     };
 
     private string ThemeClass => _theme == ThemePreference.Dark ? "theme-dark" : _theme == ThemePreference.Light ? "theme-light" : "theme-system";
+    private string BrandClass => _brand is null ? "" : "has-brand-kit";
+    private string AccentColor => _brand is null
+        ? "#8B5CF6"
+        : _theme == ThemePreference.Dark ? _brand.Dark.Accent : _brand.Light.Accent;
+    private string BrandStyle => _brand?.CssVariables() ?? "";
 
     protected override void OnInitialized()
     {
         _theme = Settings.Current.Theme;
+        ReadBrand();
         NavigationRegistry.SetNavigationManager(Navigation);
         _path = PathOf(Navigation.Uri);
         Watch<LocationChangedEventArgs>(h => Navigation.LocationChanged += h, h => Navigation.LocationChanged -= h, PageChanged);
         Watch(Settings, ReadTheme);
+        Watch(Studio, ReadBrand);
         Watch(h => Relay.StatusChanged += h, h => Relay.StatusChanged -= h, ReadTheme);
         Watch(h => Obs.StatusChanged += h, h => Obs.StatusChanged -= h, ReadTheme);
         Listen(h => OverlayFeed.SoundFileMissing += h, h => OverlayFeed.SoundFileMissing -= h, OnSoundFileMissing);
@@ -113,6 +123,16 @@
     private bool ReadTheme()
     {
         _theme = Settings.Current.Theme;
+        return true;
+    }
+
+    private bool ReadBrand()
+    {
+        var brand = Studio.Current.Brand;
+        var key = brand is null ? "" : brand.Name + "\n" + brand.SourceId + "\n" + brand.CssVariables();
+        if (string.Equals(key, _brandKey, StringComparison.Ordinal)) return false;
+        _brandKey = key;
+        _brand = brand;
         return true;
     }
 
