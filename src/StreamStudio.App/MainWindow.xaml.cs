@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
     private readonly AppPaths _paths;
     private readonly ISettingsService _settings;
     private readonly IRelayEngine _relay;
+    private readonly IStudioActivityGate _activity;
     private readonly IObsController? _obs;
     private readonly IOfflineRecording? _recording;
     private readonly IEnginePreview? _enginePreview;
@@ -74,6 +75,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
         AppPaths paths,
         ISettingsService settings,
         IRelayEngine relay,
+        IStudioActivityGate activity,
         IFileDropService dropService,
         CloseQuestions closeQuestions,
         ILogger<MainWindow> logger,
@@ -86,6 +88,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
         _paths = paths;
         _settings = settings;
         _relay = relay;
+        _activity = activity;
         _obs = obs;
         _recording = recording;
         _enginePreview = enginePreview;
@@ -262,6 +265,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
     private async Task<bool> QuitWithGuardAsync(QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
     {
         if (_quitting) return false;
+        UpdateRestartApproval? updateApproval = scheduleUpdate is null ? null : new(_activity.StartVersion);
         if (UpdateRequiresObsStop(reason, _obs?.Status.Streaming == true,
                 _settings.Current.UsesBuiltInEngine(), _settings.Current.Obs.ControlStreaming))
         {
@@ -275,9 +279,10 @@ public sealed partial class MainWindow : Window, IMainWindowController
         {
             var result = MessageBox.Show(TrayIconService.LivePlatformTextForQuit(_relay.Status), "End stream and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
             if (result != MessageBoxResult.OK) return false;
+            updateApproval = updateApproval?.Approve(StudioBusy.Streaming);
         }
 
-        return await QuitAsync(endStream: live, reason, scheduleUpdate);
+        return await QuitAsync(endStream: live, reason, scheduleUpdate, updateApproval);
     }
 
     public Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate) =>
@@ -286,15 +291,28 @@ public sealed partial class MainWindow : Window, IMainWindowController
     internal static bool UpdateRequiresObsStop(QuitReason reason, bool streaming, bool builtIn, bool controlStreaming) =>
         reason == QuitReason.Update && streaming && !builtIn && !controlStreaming;
 
-    private Task<bool> QuitAsync(bool endStream, QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
+    internal static bool StopsStreamBeforeQuit(QuitReason reason, bool endStream, bool commitsUpdate) =>
+        endStream || (reason == QuitReason.Update && commitsUpdate);
+
+    private Task<bool> QuitAsync(
+        bool endStream,
+        QuitReason reason = QuitReason.User,
+        Action? scheduleUpdate = null,
+        UpdateRestartApproval? updateApproval = null)
     {
         var recording = _recording?.Status.Phase;
         if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
         {
             var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
             if (answer != MessageBoxResult.OK) return Task.FromResult(false);
+            updateApproval = updateApproval?.Approve(StudioBusy.Recording);
         }
-        return ((App)Application.Current).ShutdownGracefullyAsync(reason, endStream ? StopStreamBeforeQuitAsync : null, scheduleUpdate);
+
+        Func<Task<bool>>? commitUpdate = scheduleUpdate is { } schedule && updateApproval is { } approval
+            ? () => Task.FromResult(UpdateRestartCommit.TrySchedule(_activity, approval, schedule))
+            : null;
+        Func<Task>? beforeCleanup = StopsStreamBeforeQuit(reason, endStream, commitUpdate is not null) ? StopStreamBeforeQuitAsync : null;
+        return ((App)Application.Current).ShutdownGracefullyAsync(reason, beforeCleanup, commitUpdate);
     }
 
     private async Task StopStreamBeforeQuitAsync()

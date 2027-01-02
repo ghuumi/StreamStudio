@@ -1,10 +1,12 @@
 #pragma warning disable CS0067
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Storage;
@@ -202,6 +204,24 @@ public sealed class ObsControllerTests
     }
 
     [Fact]
+    public async Task A_closed_activity_gate_prevents_an_in_app_stream_start()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        var block = activity.BlockNewStarts();
+        block.Commit();
+        block.Dispose();
+        var controller = CreateController(server.Port, activityGate: activity);
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.StartStreamingAsync(TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(server.Requests, request => request == "StartStream");
+    }
+
+    [Fact]
     public async Task AdvancedOutputModeIsSkippedWithManualSteps()
     {
         await using var server = await FakeObsServer.StartAsync(advancedOutput: true);
@@ -239,10 +259,14 @@ public sealed class ObsControllerTests
         Assert.Contains(log.Messages, m => m.StartsWith("Warning: An OBS Disconnected listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
-    private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null)
+    private static ObsController CreateController(
+        int port,
+        FakeSecrets? secrets = null,
+        ObsWebSocketOptions? options = null,
+        IStudioActivityGate? activityGate = null)
     {
         var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
-        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout });
+        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout }, activityGate: activityGate);
     }
 
     private sealed class FakeSecrets : ISecretStore { private readonly Dictionary<string, string> _values = []; public string? LoadWarning => null; public event EventHandler<string>? Changed; public string? Get(string name) => _values.GetValueOrDefault(name); public bool Has(string name) => _values.ContainsKey(name); public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) _values.Remove(name); else _values[name] = value; Changed?.Invoke(this, name); } }

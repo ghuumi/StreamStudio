@@ -1,11 +1,13 @@
 #pragma warning disable CS0067
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Obs;
@@ -14,6 +16,31 @@ namespace StreamStudio.Core.Tests.Recording;
 
 public sealed class OfflineRecordingTests
 {
+    [Fact]
+    public async Task A_closed_activity_gate_prevents_an_in_app_recording_start()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-offline-" + Guid.NewGuid().ToString("N"));
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        var block = activity.BlockNewStarts();
+        block.Commit();
+        block.Dispose();
+        var connection = new FakeConnection();
+        using var recording = new OfflineRecording(
+            connection,
+            new FakeController(),
+            new TestRelay(),
+            AppPaths.ForRoot(root),
+            NullLogger<OfflineRecording>.Instance,
+            activityGate: activity);
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => recording.StartAsync());
+            Assert.Empty(connection.Requests);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Records_to_a_local_file_and_waits_for_completion_before_claiming_it_is_saved()
     {

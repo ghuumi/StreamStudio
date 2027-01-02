@@ -10,6 +10,7 @@ using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.Json;
 
@@ -30,6 +31,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private readonly ILogger<ObsController> _logger;
     private readonly ObsWebSocketOptions _options;
     private readonly IEngineSupervisor? _engine;
+    private readonly IStudioActivityGate? _activityGate;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly SemaphoreSlim _subscriptionGate = new(1, 1);
     private readonly Lock _sync = new();
@@ -40,7 +42,10 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private ObsCapabilities _capabilities = ObsCapabilities.None;
     private long _streamStateEvents;
 
-    public ObsController(ISettingsService settings, ISecretStore secrets, IRelayEngine relay, IOverlayInfo overlay, ILogger<ObsController> logger, ObsWebSocketOptions? options = null, IEngineSupervisor? engine = null)
+    public ObsController(
+        ISettingsService settings, ISecretStore secrets, IRelayEngine relay, IOverlayInfo overlay,
+        ILogger<ObsController> logger, ObsWebSocketOptions? options = null, IEngineSupervisor? engine = null,
+        IStudioActivityGate? activityGate = null)
     {
         _settings = settings;
         _secrets = secrets;
@@ -49,6 +54,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         _logger = logger;
         _options = options ?? new ObsWebSocketOptions();
         _engine = engine;
+        _activityGate = activityGate;
         _status = Stamp(UsesBuiltInEngine ? ObsStatus.Disconnected with { Error = StartingEngine } : ObsStatus.Disconnected);
         _overlay.Changed += OnOverlayChanged;
         _settings.Changed += OnSettingsChanged;
@@ -171,6 +177,10 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
 
     public async Task StartStreamingAsync(CancellationToken cancellationToken = default)
     {
+        IDisposable? start = null;
+        if (_activityGate is not null && !_activityGate.TryBeginStart(StudioBusy.Streaming, out start))
+            throw new InvalidOperationException("Stream Studio is closing for an update, so the stream cannot start right now.");
+        using var startLease = start;
         var client = CurrentClientOrThrow();
         var who = client.IsBuiltInEngine ? "The video engine" : "OBS";
         try

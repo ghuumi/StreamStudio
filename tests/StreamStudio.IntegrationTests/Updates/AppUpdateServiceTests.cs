@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.App;
 using StreamStudio.App.Shell;
@@ -16,6 +17,103 @@ public sealed class AppUpdateServiceTests
     public void Update_requires_uncontrolled_obs_stream_to_stop(
         QuitReason reason, bool streaming, bool builtIn, bool controlStreaming, bool expected) =>
         Assert.Equal(expected, MainWindow.UpdateRequiresObsStop(reason, streaming, builtIn, controlStreaming));
+
+    [Theory]
+    [InlineData(QuitReason.User, false, false, false)]
+    [InlineData(QuitReason.User, true, false, true)]
+    [InlineData(QuitReason.Update, false, true, true)]
+    [InlineData(QuitReason.Uninstall, false, false, false)]
+    public void A_committing_update_stops_a_stream_that_was_not_live_during_the_first_guard(
+        QuitReason reason, bool endStream, bool commitsUpdate, bool expected) =>
+        Assert.Equal(expected, MainWindow.StopsStreamBeforeQuit(reason, endStream, commitsUpdate));
+
+    [Theory]
+    [InlineData(StudioBusy.Streaming)]
+    [InlineData(StudioBusy.Recording)]
+    public async Task A_session_started_during_editor_approval_is_rechecked_before_scheduling(StudioBusy kind)
+    {
+        using var activity = new GateBackedActivity();
+        var approval = new UpdateRestartApproval(activity.StartVersion);
+        var editor = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scheduled = 0;
+        var checkedActivity = 0;
+        activity.OnBusyRead = () =>
+        {
+            AssertAllStartsBlocked(activity);
+            checkedActivity++;
+        };
+
+        async Task<bool> FinishAfterEditorAsync()
+        {
+            await editor.Task;
+            return UpdateRestartCommit.TrySchedule(
+                activity,
+                approval,
+                () => scheduled++);
+        }
+
+        var finish = FinishAfterEditorAsync();
+        activity.SetBusy(kind);
+        activity.BeginStart(kind).Dispose();
+        editor.SetResult(true);
+
+        Assert.False(await finish);
+        Assert.Equal(1, checkedActivity);
+        Assert.Equal(0, scheduled);
+        AssertStartAllowed(activity, kind);
+    }
+
+    [Theory]
+    [InlineData(StudioBusy.Streaming)]
+    [InlineData(StudioBusy.Recording)]
+    public void Final_approval_and_scheduling_block_new_in_app_starts(StudioBusy kind)
+    {
+        using var activity = new GateBackedActivity();
+        activity.SetBusy(kind);
+        var approval = new UpdateRestartApproval(activity.StartVersion).Approve(kind);
+        var scheduled = 0;
+        activity.OnBusyRead = () => AssertAllStartsBlocked(activity);
+
+        var committed = UpdateRestartCommit.TrySchedule(
+            activity,
+            approval,
+            () =>
+            {
+                AssertAllStartsBlocked(activity);
+                scheduled++;
+            });
+
+        Assert.True(committed);
+        Assert.Equal(1, scheduled);
+        AssertAllStartsBlocked(activity);
+    }
+
+    [Theory]
+    [InlineData(StudioBusy.Streaming)]
+    [InlineData(StudioBusy.Recording)]
+    public async Task A_start_still_in_progress_after_editor_approval_does_not_schedule(StudioBusy kind)
+    {
+        using var activity = new GateBackedActivity();
+        var approval = new UpdateRestartApproval(activity.StartVersion);
+        var editor = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scheduled = 0;
+
+        async Task<bool> FinishAfterEditorAsync()
+        {
+            await editor.Task;
+            return UpdateRestartCommit.TrySchedule(activity, approval, () => scheduled++);
+        }
+
+        var finish = FinishAfterEditorAsync();
+        var start = activity.BeginStart(kind);
+        activity.SetBusy(kind);
+        editor.SetResult(true);
+
+        Assert.False(await finish);
+        Assert.Equal(0, scheduled);
+        start.Dispose();
+        AssertStartAllowed(activity, kind);
+    }
 
     [Fact]
     public void The_packaged_repository_supplies_the_release_feed()
@@ -167,6 +265,25 @@ public sealed class AppUpdateServiceTests
     private static AppUpdateService Service(FakeUpdateClient client, FakeShell shell) =>
         new(client, shell, NullLogger<AppUpdateService>.Instance);
 
+    private static void AssertAllStartsBlocked(GateBackedActivity activity)
+    {
+        AssertStartBlocked(activity, StudioBusy.Streaming);
+        AssertStartBlocked(activity, StudioBusy.Recording);
+    }
+
+    private static void AssertStartBlocked(GateBackedActivity activity, StudioBusy kind)
+    {
+        Assert.False(activity.TryBeginStart(kind, out var lease));
+        Assert.Null(lease);
+    }
+
+    private static void AssertStartAllowed(GateBackedActivity activity, StudioBusy kind)
+    {
+        Assert.True(activity.TryBeginStart(kind, out var lease));
+        Assert.NotNull(lease);
+        lease.Dispose();
+    }
+
     private sealed record TestPackage(string Release) : AppUpdatePackage(Release);
 
     private sealed class FakeUpdateClient : IAppUpdateClient
@@ -224,5 +341,38 @@ public sealed class AppUpdateServiceTests
             UpdateRestarts++;
             return true;
         }
+    }
+
+    private sealed class GateBackedActivity : IStudioActivityGate, IDisposable
+    {
+        private readonly ServiceProvider _provider = new ServiceCollection().BuildServiceProvider();
+        private readonly StudioActivity _gate;
+
+        public GateBackedActivity() => _gate = new StudioActivity(_provider);
+
+        private StudioBusy _busy;
+        public StudioBusy Busy
+        {
+            get
+            {
+                OnBusyRead?.Invoke();
+                return _busy;
+            }
+        }
+        public Action? OnBusyRead { get; set; }
+        public long StartVersion => _gate.StartVersion;
+        public event EventHandler? Changed;
+
+        public bool TryBeginStart(StudioBusy kind, out IDisposable? lease) => _gate.TryBeginStart(kind, out lease);
+        public IStudioStartBlock BlockNewStarts() => _gate.BlockNewStarts();
+        public void SetBusy(StudioBusy busy) => _busy = busy;
+
+        public IDisposable BeginStart(StudioBusy kind)
+        {
+            Assert.True(TryBeginStart(kind, out var lease));
+            return lease!;
+        }
+
+        public void Dispose() => _provider.Dispose();
     }
 }

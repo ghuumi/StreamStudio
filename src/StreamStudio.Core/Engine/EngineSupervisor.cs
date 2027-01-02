@@ -8,6 +8,7 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Engine.Contracts;
@@ -108,6 +109,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private string? _failedMessage;
     private bool _recovering;
     private readonly ICrashReportWriter? _crashes;
+    private readonly IStudioActivityGate? _activityGate;
     private int _restarts;
     private DateTimeOffset? _resumeStreamUntil;
     private Task<bool>? _gameCaptureFiles;
@@ -122,8 +124,9 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         EngineSupervisorOptions? options = null,
         TimeProvider? timeProvider = null,
         HelperProcesses? helpers = null,
-        ICrashReportWriter? crashes = null)
-        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider, crashes)
+        ICrashReportWriter? crashes = null,
+        IStudioActivityGate? activityGate = null)
+        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider, crashes, activityGate)
     {
         _ownsLauncher = true;
     }
@@ -138,9 +141,11 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         IEngineHostFiles? files,
         EngineSupervisorOptions? options = null,
         TimeProvider? timeProvider = null,
-        ICrashReportWriter? crashes = null)
+        ICrashReportWriter? crashes = null,
+        IStudioActivityGate? activityGate = null)
     {
         _crashes = crashes;
+        _activityGate = activityGate;
         _settings = settings;
         _tools = tools;
         _relay = relay;
@@ -585,6 +590,10 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
 
     private async Task<(bool Resumed, string? Problem)> ResumeStreamAsync(RunningEngine running)
     {
+        IDisposable? start = null;
+        if (_activityGate is not null && !_activityGate.TryBeginStart(StudioBusy.Streaming, out start))
+            return (false, "Stream Studio is closing for an update.");
+        using var startLease = start;
         try
         {
             await running.Channel.RequestAsync("StartStream", null, _options.RequestTimeout, _stopping.Token).ConfigureAwait(false);

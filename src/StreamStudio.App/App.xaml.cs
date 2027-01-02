@@ -161,8 +161,8 @@ public sealed partial class App : Application
 
     /// <summary>Quits Stream Studio and closes everything it started. Asking again while it's quitting does nothing new.</summary>
     /// <param name="beforeCleanup">Runs as the first normal-cleanup step, ending the stream, for example.</param>
-    /// <param name="scheduleUpdate">Runs after editor approval and before normal cleanup starts.</param>
-    internal Task<bool> ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null, Action? scheduleUpdate = null)
+    /// <param name="commitUpdate">Rechecks activity and schedules the update after editor approval.</param>
+    internal Task<bool> ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null, Func<Task<bool>>? commitUpdate = null)
     {
         if (!Dispatcher.CheckAccess())
         {
@@ -173,7 +173,7 @@ public sealed partial class App : Application
 
             // The time limit counts from the request (the installer is already waiting), even if the window's thread is busy.
             _exitWatchdog.Arm(QuitPlan.For(reason).EndBy);
-            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup, scheduleUpdate)).Task.Unwrap();
+            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup, commitUpdate)).Task.Unwrap();
         }
 
         if (reason == QuitReason.SignOut) _signingOut = true;
@@ -187,11 +187,11 @@ public sealed partial class App : Application
                     _ = editor.CloseAsync(force: true);
             }
 
-            return scheduleUpdate is not null ? Task.FromResult(false) : _quit ?? Task.FromResult(false);
+            return commitUpdate is not null ? Task.FromResult(false) : _quit ?? Task.FromResult(false);
         }
 
         _quitting = true;
-        _quit = QuitAsync(reason, beforeCleanup, scheduleUpdate);
+        _quit = QuitAsync(reason, beforeCleanup, commitUpdate);
         return _quit;
     }
 
@@ -201,13 +201,13 @@ public sealed partial class App : Application
     /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, counted from when the quit was asked for
     /// (the editor's time included), Stream Studio ends itself.
     /// </summary>
-    private async Task<bool> QuitAsync(QuitReason reason, Func<Task>? beforeCleanup, Action? scheduleUpdate)
+    private async Task<bool> QuitAsync(QuitReason reason, Func<Task>? beforeCleanup, Func<Task<bool>>? commitUpdate)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
         _exitWatchdog.Arm(plan.EndBy);
-        var recorder = scheduleUpdate is not null && !_signingOut
+        var recorder = commitUpdate is not null && !_signingOut
             ? _host?.Services.GetService<SoundRecorder>()
             : null;
         if (recorder is not null && !recorder.TryHoldForUpdate())
@@ -231,12 +231,11 @@ public sealed partial class App : Application
         }
 
         var updateScheduled = false;
-        if (scheduleUpdate is not null && !_signingOut)
+        if (commitUpdate is not null && !_signingOut)
         {
             try
             {
-                scheduleUpdate();
-                updateScheduled = true;
+                updateScheduled = await commitUpdate();
             }
             catch
             {
@@ -245,6 +244,17 @@ public sealed partial class App : Application
                 _quitting = false;
                 _quit = null;
                 throw;
+            }
+
+            if (!updateScheduled)
+            {
+                recorder?.ReleaseUpdateHold();
+                _exitWatchdog.Disarm();
+                _logger?.LogInformation("Stream Studio stayed open because the update is no longer safe to start.");
+                _quitting = false;
+                _quit = null;
+                RestartRequested = false;
+                return false;
             }
         }
 
@@ -292,7 +302,7 @@ public sealed partial class App : Application
         _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, _cleanup.QuitStepsSoFar());
         await _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
         Shutdown();
-        return scheduleUpdate is null || updateScheduled;
+        return commitUpdate is null || updateScheduled;
     }
 
     /// <summary>

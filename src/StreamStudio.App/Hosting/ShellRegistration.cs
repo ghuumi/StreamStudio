@@ -95,6 +95,7 @@ public static class ShellRegistration
             sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredService<IRelayEngine>(),
+            sp.GetRequiredService<IStudioActivityGate>(),
             sp.GetRequiredService<IFileDropService>(),
             sp.GetRequiredService<CloseQuestions>(),
             sp.GetRequiredService<ILogger<MainWindow>>(),

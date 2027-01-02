@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Tests.Obs;
 using StreamStudio.Core.Tools;
 using StreamStudio.Engine.Contracts;
@@ -311,6 +313,26 @@ public sealed class EngineSupervisorTests
         Assert.True(engine2.Streaming);
         Assert.Equal([$"Warning: {LiveAgain}"], Describe(harness.Notices));
         Assert.Equal(1, harness.Supervisor.Status.Restarts);
+    }
+
+    [Fact]
+    public async Task A_closed_activity_gate_prevents_an_engine_restart_from_resuming_streaming()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        await using var harness = new EngineTestHarness(activityGate: activity);
+        var connection = await harness.StartRunningAsync();
+        await StartStreamAsync(connection);
+        var block = activity.BlockNewStarts();
+        block.Commit();
+        block.Dispose();
+
+        harness.Launcher.Latest!.Crash();
+        var engine2 = await harness.WaitForRunningEngineAsync(2);
+        await WaitForNoticesAsync(harness, 1);
+
+        Assert.Equal([EngineProtocol.Initialize], engine2.RequestTypes);
+        Assert.False(engine2.Streaming);
     }
 
     [Fact]
