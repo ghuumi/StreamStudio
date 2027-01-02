@@ -1,10 +1,22 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.App;
 using StreamStudio.App.Shell;
+using StreamStudio.Core.Shell;
 
 namespace StreamStudio.IntegrationTests.Updates;
 
 public sealed class AppUpdateServiceTests
 {
+    [Theory]
+    [InlineData(QuitReason.Update, true, false, false, true)]
+    [InlineData(QuitReason.Update, false, false, false, false)]
+    [InlineData(QuitReason.Update, true, true, false, false)]
+    [InlineData(QuitReason.Update, true, false, true, false)]
+    [InlineData(QuitReason.User, true, false, false, false)]
+    public void Update_requires_uncontrolled_obs_stream_to_stop(
+        QuitReason reason, bool streaming, bool builtIn, bool controlStreaming, bool expected) =>
+        Assert.Equal(expected, MainWindow.UpdateRequiresObsStop(reason, streaming, builtIn, controlStreaming));
+
     [Fact]
     public void The_packaged_repository_supplies_the_release_feed()
     {

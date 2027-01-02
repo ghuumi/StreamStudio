@@ -4,19 +4,24 @@
 @inject ILogger<AppUpdateBanner> Logger
 
 @{ var state = Updates.State; }
-@if (state is { Phase: AppUpdatePhase.Ready, Version: { } version } && _dismissedVersion != version)
-{
-    <section class="app-update-banner" aria-label="Stream Studio update">
-        <div class="ss-note app-update-banner-text" role="status">
-            <span aria-hidden="true">⬇</span>
-            <span>Stream Studio @version is downloaded and ready. Restart to finish updating.</span>
-        </div>
+<section class="app-update-banner" aria-label="Stream Studio update">
+    <div role="status">
+        @if (state is { Phase: AppUpdatePhase.Ready, Version: { } version } && _dismissedVersion != version)
+        {
+            <div class="ss-note app-update-banner-text">
+                <span aria-hidden="true">⬇</span>
+                <span>Stream Studio @version is downloaded and ready. Restart to finish updating.</span>
+            </div>
+        }
+    </div>
+    @if (state is { Phase: AppUpdatePhase.Ready, Version: { } readyVersion } && _dismissedVersion != readyVersion)
+    {
         <div class="ss-row app-update-banner-actions">
             <FluentButton Appearance="Appearance.Accent" OnClick="RestartAsync">Restart and update</FluentButton>
             <FluentButton Appearance="Appearance.Outline" OnClick="DismissAsync">Later</FluentButton>
         </div>
-    </section>
-}
+    }
+</section>
 
 @code {
     private string? _dismissedVersion;

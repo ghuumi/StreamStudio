@@ -134,7 +134,7 @@ public sealed class AppUpdateCheckTests
     }
 
     [Fact]
-    public async Task Revalidation_keeps_a_pending_package_when_a_newer_download_is_cancelled()
+    public async Task Cancellation_does_not_offer_a_pending_package_deleted_by_the_downloader()
     {
         var pending = new TestPackage("1.2.0");
         using var cancellation = new CancellationTokenSource();
@@ -142,7 +142,11 @@ public sealed class AppUpdateCheckTests
         {
             Pending = pending,
             Next = new TestPackage("1.3.0"),
-            DownloadStarting = cancellation.Cancel,
+        };
+        client.DownloadStarting = () =>
+        {
+            client.Pending = null;
+            cancellation.Cancel();
         };
         var service = Service(client);
 
@@ -150,8 +154,9 @@ public sealed class AppUpdateCheckTests
             () => service.CheckAutomaticallyAsync(() => true, cancellation.Token));
 
         Assert.Null(client.Downloaded);
-        Assert.Equal(AppUpdatePhase.Ready, service.State.Phase);
-        Assert.Equal("1.2.0", service.State.Version);
+        Assert.Null(client.Pending);
+        Assert.Equal(AppUpdatePhase.Idle, service.State.Phase);
+        Assert.Null(service.State.Version);
     }
 
     [Theory]
@@ -175,7 +180,7 @@ public sealed class AppUpdateCheckTests
     [Theory]
     [InlineData("1.3.0")]
     [InlineData("1.3.0+build.2")]
-    public async Task Revalidation_replaces_a_pending_package_only_after_a_newer_download_succeeds(string candidateVersion)
+    public async Task An_unreadable_pending_package_is_not_offered_after_download_failure(string candidateVersion)
     {
         var pending = new TestPackage("1.2.0");
         var newer = new TestPackage(candidateVersion);
@@ -185,19 +190,43 @@ public sealed class AppUpdateCheckTests
             Next = newer,
             DownloadFailure = new IOException("download failed"),
         };
+        client.DownloadStarting = () =>
+        {
+            client.Pending = null;
+            client.PendingFailure = new IOException("Pending package was removed.");
+        };
         var service = Service(client);
 
         await service.CheckAutomaticallyAsync(() => true, TestContext.Current.CancellationToken);
 
-        Assert.Equal(AppUpdatePhase.Ready, service.State.Phase);
-        Assert.Equal("1.2.0", service.State.Version);
+        Assert.Null(client.Pending);
+        Assert.Equal(AppUpdatePhase.Failed, service.State.Phase);
+        Assert.Null(service.State.Version);
 
+        client.PendingFailure = null;
         client.DownloadFailure = null;
         await service.CheckAutomaticallyAsync(() => true, TestContext.Current.CancellationToken);
 
         Assert.Same(newer, client.Downloaded);
         Assert.Equal(AppUpdatePhase.Ready, service.State.Phase);
         Assert.Equal(candidateVersion, service.State.Version);
+    }
+
+    [Fact]
+    public async Task A_pending_package_that_survives_download_failure_is_still_offered()
+    {
+        var client = new FakeUpdateClient
+        {
+            Pending = new TestPackage("1.2.0"),
+            Next = new TestPackage("1.3.0"),
+            DownloadFailure = new IOException("download failed"),
+        };
+        var service = Service(client);
+
+        await service.CheckNowAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(AppUpdatePhase.Ready, service.State.Phase);
+        Assert.Equal("1.2.0", service.State.Version);
     }
 
     private static AppUpdateService Service(FakeUpdateClient client) =>

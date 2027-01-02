@@ -164,5 +164,7 @@
 
 | File | How to read it |
 |---|---|
+| [AppUpdateBannerTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateBannerTests.cs) | Declares AppUpdateBannerTests. Methods to explore: Status\_region\_is\_present\_before\_and\_after\_an\_update\_becomes\_ready, StatusContent, AssertButton. |
 | [AppUpdateCheckTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateCheckTests.cs) | Declares AppUpdateCheckTests. Methods to explore: Automatic\_check\_does\_not\_contact\_the\_feed\_when\_ineligible, Automatic\_check\_rechecks\_eligibility\_before\_downloading, A\_pending\_download\_is\_offered\_without\_an\_automatic\_feed\_check. |
-| [AppUpdateServiceTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateServiceTests.cs) | Declares AppUpdateServiceTests. Methods to explore: The\_packaged\_repository\_supplies\_the\_release\_feed, An\_installed\_copy\_downloads\_the\_latest\_release, A\_portable\_or\_development\_copy\_does\_not\_contact\_the\_release\_feed. |
+| [AppUpdateServiceTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateServiceTests.cs) | Declares AppUpdateServiceTests. Methods to explore: Update\_requires\_uncontrolled\_obs\_stream\_to\_stop, The\_packaged\_repository\_supplies\_the\_release\_feed, An\_installed\_copy\_downloads\_the\_latest\_release. |
+| [AppUpdateWorkerTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateWorkerTests.cs) | Declares AppUpdateWorkerTests. Methods to explore: Starting\_a\_stream\_quietly\_cancels\_the\_automatic\_check, Stopping\_the\_host\_still\_cancels\_the\_worker\_check, Recording\_alone\_keeps\_the\_automatic\_check\_eligible. |

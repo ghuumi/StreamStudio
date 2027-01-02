@@ -262,6 +262,13 @@ public sealed partial class MainWindow : Window, IMainWindowController
     private async Task<bool> QuitWithGuardAsync(QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
     {
         if (_quitting) return false;
+        if (UpdateRequiresObsStop(reason, _obs?.Status.Streaming == true,
+                _settings.Current.UsesBuiltInEngine(), _settings.Current.Obs.ControlStreaming))
+        {
+            MessageBox.Show("Stop streaming in OBS before restarting Stream Studio to update.", "Stop streaming in OBS", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+
         var live = _relay.Status.Phase == RelayPhase.Live
             || (reason == QuitReason.Update && _obs?.Status.Streaming == true);
         if (live)
@@ -275,6 +282,9 @@ public sealed partial class MainWindow : Window, IMainWindowController
 
     public Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate) =>
         QuitWithGuardAsync(QuitReason.Update, scheduleUpdate);
+
+    internal static bool UpdateRequiresObsStop(QuitReason reason, bool streaming, bool builtIn, bool controlStreaming) =>
+        reason == QuitReason.Update && streaming && !builtIn && !controlStreaming;
 
     private Task<bool> QuitAsync(bool endStream, QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
     {

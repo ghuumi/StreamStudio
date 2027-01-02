@@ -117,10 +117,34 @@ internal sealed class AppUpdateService : IAppUpdateService
                 return;
             }
 
-            await _client.DownloadUpdatesAsync(
-                package,
-                progress => SetState(AppUpdatePhase.Downloading, package.Version, Math.Clamp(progress, 0, 100)),
-                cancellationToken);
+            try
+            {
+                await _client.DownloadUpdatesAsync(
+                    package,
+                    progress => SetState(AppUpdatePhase.Downloading, package.Version, Math.Clamp(progress, 0, 100)),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                RestoreFallback(RefreshPendingPackage());
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not download the Stream Studio update.");
+                var remaining = RefreshPendingPackage();
+                if (remaining is null)
+                {
+                    SetState(AppUpdatePhase.Failed);
+                }
+                else
+                {
+                    SetReady(remaining);
+                }
+
+                return;
+            }
+
             _downloaded = package;
             SetReady(package);
         }
@@ -131,7 +155,7 @@ internal sealed class AppUpdateService : IAppUpdateService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not check or download the latest Stream Studio release.");
+            _logger.LogWarning(ex, "Could not prepare the Stream Studio update check.");
             if (_downloaded is { } fallback)
             {
                 RestoreFallback(fallback);
@@ -144,6 +168,20 @@ internal sealed class AppUpdateService : IAppUpdateService
         finally
         {
             _operation.Release();
+        }
+    }
+
+    private AppUpdatePackage? RefreshPendingPackage()
+    {
+        try
+        {
+            return _downloaded = _client.PendingPackage;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read the downloaded Stream Studio update.");
+            _downloaded = null;
+            return null;
         }
     }
 
