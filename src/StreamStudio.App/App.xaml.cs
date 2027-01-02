@@ -207,8 +207,21 @@ public sealed partial class App : Application
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
         _exitWatchdog.Arm(plan.EndBy);
+        var recorder = scheduleUpdate is not null && !_signingOut
+            ? _host?.Services.GetService<SoundRecorder>()
+            : null;
+        if (recorder is not null && !recorder.TryHoldForUpdate())
+        {
+            _exitWatchdog.Disarm();
+            _quitting = false;
+            _quit = null;
+            MessageBox.Show("Save or discard your sound recording before restarting to update.", "Sound recorder is open", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+
         if (!await EditorAllowsQuitAsync(reason))
         {
+            recorder?.ReleaseUpdateHold();
             _exitWatchdog.Disarm();
             _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
             _quitting = false;
@@ -220,16 +233,6 @@ public sealed partial class App : Application
         var updateScheduled = false;
         if (scheduleUpdate is not null && !_signingOut)
         {
-            var recorder = _host?.Services.GetService<SoundRecorder>();
-            if (recorder is not null && !recorder.TryHoldForUpdate())
-            {
-                _exitWatchdog.Disarm();
-                _quitting = false;
-                _quit = null;
-                MessageBox.Show("Save or discard your sound recording before restarting to update.", "Sound recorder is open", MessageBoxButton.OK, MessageBoxImage.Information);
-                return false;
-            }
-
             try
             {
                 scheduleUpdate();

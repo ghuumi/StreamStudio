@@ -213,7 +213,7 @@ public sealed class SoundRecorder : ISoundRecorder
         return sound;
     }
 
-    /// <summary>Prevents a new recording while an update is being scheduled, unless one is already open.</summary>
+    /// <summary>Prevents a new recording during update approval and scheduling, unless one is already open.</summary>
     public bool TryHoldForUpdate()
     {
         lock (_gate)
@@ -224,7 +224,7 @@ public sealed class SoundRecorder : ISoundRecorder
         }
     }
 
-    /// <summary>Allows recording again when scheduling the update failed.</summary>
+    /// <summary>Allows recording again when update approval was refused or scheduling failed.</summary>
     public void ReleaseUpdateHold()
     {
         lock (_gate) _updateHeld = false;
