@@ -159,8 +159,8 @@ public sealed partial class App : Application
     public Task ShutdownGracefullyAsync() => ShutdownGracefullyAsync(QuitReason.User);
 
     /// <summary>Quits Stream Studio and closes everything it started. Asking again while it's quitting does nothing new.</summary>
-    /// <param name="beforeCleanup">Runs before cleanup (and before scheduling an update), ending the stream, for example.</param>
-    /// <param name="scheduleUpdate">Runs only after the editor and stream-stop steps allow the update quit to proceed.</param>
+    /// <param name="beforeCleanup">Runs as the first normal-cleanup step, ending the stream, for example.</param>
+    /// <param name="scheduleUpdate">Runs after editor approval and before normal cleanup starts.</param>
     internal Task<bool> ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null, Action? scheduleUpdate = null)
     {
         if (!Dispatcher.CheckAccess())
@@ -221,17 +221,8 @@ public sealed partial class App : Application
         {
             try
             {
-                if (beforeCleanup is not null)
-                {
-                    await beforeCleanup();
-                    beforeCleanup = null;
-                }
-
-                if (!_signingOut)
-                {
-                    scheduleUpdate();
-                    updateScheduled = true;
-                }
+                scheduleUpdate();
+                updateScheduled = true;
             }
             catch
             {
