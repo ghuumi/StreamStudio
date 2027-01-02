@@ -71,6 +71,41 @@
     --news-backdrop: radial-gradient(circle at 72% 26%, rgba(255,200,61,.12), transparent 58%), linear-gradient(145deg, #4a2a33, #24131a);
 }
 
+.news-theme-brandforge {
+    --news-strip: color-mix(in srgb, var(--bf-color-dark-surface) 82%, var(--bf-color-dark-accent));
+    --news-strip-well: var(--bf-color-dark-surface);
+    --news-focus-line: var(--bf-color-dark-accent);
+    --news-paper: var(--bf-color-light-surface);
+    --news-paper-edge: color-mix(in srgb, var(--bf-color-light-ink) 24%, var(--bf-color-light-surface));
+    --news-paper-lift: color-mix(in srgb, var(--bf-color-light-surface) 92%, white);
+    --news-paper-hover: color-mix(in srgb, var(--bf-color-light-accent) 10%, white);
+    --news-paper-button: color-mix(in srgb, var(--bf-color-light-accent) 14%, white);
+    --news-ink: var(--bf-color-light-ink);
+    --news-ink-2: color-mix(in srgb, var(--bf-color-light-ink) 78%, var(--bf-color-light-surface));
+    --news-ink-3: color-mix(in srgb, var(--bf-color-light-ink) 58%, var(--bf-color-light-surface));
+    --news-rule: color-mix(in srgb, var(--bf-color-light-ink) 14%, transparent);
+    --news-rule-strong: color-mix(in srgb, var(--bf-color-light-ink) 30%, transparent);
+    --news-pick: var(--bf-color-dark-accent);
+    --news-pick-text: var(--bf-color-light-accent);
+    --news-on-air: var(--bf-color-dark-ink);
+    --news-rail: color-mix(in srgb, var(--bf-color-dark-surface) 92%, black);
+    --news-rail-2: var(--bf-color-dark-surface);
+    --news-rail-deep: color-mix(in srgb, var(--bf-color-dark-surface) 78%, black);
+    --news-rail-line: color-mix(in srgb, var(--bf-color-dark-ink) 22%, var(--bf-color-dark-surface));
+    --news-rail-active: color-mix(in srgb, var(--bf-color-dark-surface) 72%, var(--bf-color-dark-accent));
+    --news-rail-text: var(--bf-color-dark-ink);
+    --news-rail-soft: color-mix(in srgb, var(--bf-color-dark-ink) 78%, var(--bf-color-dark-surface));
+    --news-rail-muted: color-mix(in srgb, var(--bf-color-dark-ink) 58%, var(--bf-color-dark-surface));
+    --news-frame: color-mix(in srgb, var(--bf-color-dark-ink) 28%, var(--bf-color-dark-surface));
+    --news-prompter: var(--bf-color-dark-surface);
+    --news-script: var(--bf-color-dark-ink);
+    --news-readline: var(--bf-color-dark-accent);
+    --news-cue: var(--bf-color-dark-accent);
+    --news-cue-edge: var(--bf-color-palette-secondary);
+    --news-cue-glow: color-mix(in srgb, var(--bf-color-dark-accent) 32%, transparent);
+    --news-backdrop: linear-gradient(145deg, color-mix(in srgb, var(--bf-color-dark-surface) 88%, var(--bf-color-dark-accent)), var(--bf-color-dark-surface));
+}
+
 .shallot-header-link { color: var(--app-accent); font-size: 13.5px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .shallot-problem { align-items: center; margin-bottom: 12px; }
 .shallot-dismiss { margin-left: auto; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }

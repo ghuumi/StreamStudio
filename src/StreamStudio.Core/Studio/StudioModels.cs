@@ -1,3 +1,5 @@
+using StreamStudio.Core.Branding;
+
 namespace StreamStudio.Core.Studio;
 
 // The studio model (studio.json): everything the stream tools show on the overlay. It is shared by the
@@ -119,6 +121,9 @@ public sealed class StudioState
     public const int CurrentSchemaVersion = 1;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    /// <summary>Optional BrandForge palette and type imported from a versioned kit.</summary>
+    public BrandForgeKit? Brand { get; set; }
 
     public List<Soundboard> Soundboards { get; set; } = [];
     public List<SoundTagGroup> SoundTagGroups { get; set; } = [];
@@ -527,6 +532,7 @@ public sealed class ChatOverlaySettings
     public List<string> BotNames { get; set; } = ["nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "soundalerts", "kofistreambot", "sery_bot", "botrixoficial"];
     public List<string> BlockedUsers { get; set; } = [];
     public double FontSize { get; set; } = 26;
+    public string FontFamily { get; set; } = "Segoe UI";
     public bool ShowBadges { get; set; } = true;
     public string Background { get; set; } = "rgba(0,0,0,0.35)";
 

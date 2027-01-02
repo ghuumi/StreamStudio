@@ -214,6 +214,29 @@ FORM: Established settings-grid extension; no new visual world or page structure
         <h2 class="ss-card-title">App</h2>
         <label class="ss-field-label" for="theme">Theme</label>
         <select id="theme" class="ss-input" value="@Model.Current.Theme" @onchange="e => Model.SetTheme(e.Value?.ToString())"><option value="System">System</option><option value="Light">Light</option><option value="Dark">Dark</option></select>
+        <div class="brand-kit-settings">
+            <div>
+                <h3>Brand kit</h3>
+                @if (Model.Brand is { } brand)
+                {
+                    <p class="brand-kit-active"><span class="brand-kit-swatch" style="@($"background:{brand.Primary}")" aria-hidden="true"></span><strong>@brand.Name</strong></p>
+                    <p class="ss-muted">BrandForge v1 · @brand.Typography.Heading + @brand.Typography.Body</p>
+                }
+                else
+                {
+                    <p class="ss-muted">No kit imported. Stream Studio uses its own colours and type.</p>
+                }
+            </div>
+            <div class="ss-row">
+                <FluentButton Appearance="Appearance.Outline" OnClick="PickBrandForgeKitAsync">Import and apply</FluentButton>
+                @if (Model.Brand is not null)
+                {
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="Model.ApplyBrandForgeKit">Apply to graphics again</FluentButton>
+                    <FluentButton Appearance="Appearance.Stealth" OnClick="Model.RemoveBrandForgeKit">Remove</FluentButton>
+                }
+            </div>
+            <p class="ss-muted">Choose a BrandForge kit JSON file. Its palette, light and dark roles, typography, spacing, radius and shadow update this app and the current stream graphics. Logos and generated app assets are not imported.</p>
+        </div>
         <label class="switch-line"><input type="checkbox" checked="@Model.Current.StartWithWindows" @onchange="e => Model.SetBool(s => s.StartWithWindows = SettingsPageModel.ToBool(e.Value))" /> Start with Windows</label>
         <label class="ss-field-label" for="close-window">When I close the window</label>
         <select id="close-window" class="ss-input" value="@Model.Current.CloseWindow" @onchange="e => Model.SetCloseWindow(e.Value?.ToString())">
@@ -318,6 +341,13 @@ FORM: Established settings-grid extension; no new visual world or page structure
         var paths = await Picker.PickFilesAsync("Choose ffmpeg.exe", "FFmpeg (ffmpeg.exe)|ffmpeg.exe", false);
         if (paths.Count == 0) return;
         await model.UseFfmpegAsync(paths[0]);
+    }
+
+    private async Task PickBrandForgeKitAsync()
+    {
+        var model = Model;
+        var paths = await Picker.PickFilesAsync("Choose a BrandForge kit", "BrandForge kit (*.json)|*.json", false);
+        if (paths.Count > 0) await model.ImportBrandForgeKitAsync(paths[0]);
     }
 
     private Task UseDownloadedFfmpegAsync() => Model.UseFfmpegAsync(null);

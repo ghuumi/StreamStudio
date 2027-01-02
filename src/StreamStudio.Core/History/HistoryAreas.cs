@@ -17,6 +17,7 @@ public static class HistoryAreas
     public const string Screens = StudioAreas.Screens;
     public const string Chat = StudioAreas.Chat;
     public const string Alerts = StudioAreas.Alerts;
+    public const string Branding = "branding";
     public const string Settings = "settings";
     public const string Layout = "layout";
     public const string Layouts = "layouts";

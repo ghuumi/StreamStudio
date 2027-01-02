@@ -1,3 +1,4 @@
+using StreamStudio.Core.Branding;
 using StreamStudio.Core.Shallot;
 
 namespace StreamStudio.Core.Presentation.News;
@@ -31,9 +32,10 @@ public static class NewsWords
 
     public const string TransitionInKit = "News offers the video engine's own transition choices.";
 
-    public static string ThemeName(string? themeId) => themeId switch
+    public static string ThemeName(string? themeId, BrandForgeKit? brand = null) => themeId switch
     {
         ShallotThemes.ClassicId => "Classic newsroom",
+        ShallotThemes.BrandForgeId => brand is null ? "BrandForge kit" : brand.Name,
         _ => "The Glomerulus",
     };
 

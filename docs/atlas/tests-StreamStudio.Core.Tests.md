@@ -19,6 +19,12 @@
 | [WavFileTests.cs](../../tests/StreamStudio.Core.Tests/Audio/WavFileTests.cs) | The file that gets saved: a plain 48,000 stereo 16-bit WAV, trimmed, faded at the ends and never distorted. Declares WavFileTests. |
 | [WaveformTests.cs](../../tests/StreamStudio.Core.Tests/Audio/WaveformTests.cs) | The picture she trims by: how loud each part of a recording is. Declares WaveformTests. |
 
+## tests/StreamStudio.Core.Tests/Branding
+
+| File | How to read it |
+|---|---|
+| [BrandForgeKitTests.cs](../../tests/StreamStudio.Core.Tests/Branding/BrandForgeKitTests.cs) | Declares BrandForgeKitTests. Methods to explore: ReadsBrandForgeV1AndResolvesTheSameLightAndDarkRoles, KeepsExplicitRoleOverridesAndUppercasesThem, RejectsMalformedOrUnsupportedKitFiles. |
+
 ## tests/StreamStudio.Core.Tests/Camera
 
 | File | How to read it |

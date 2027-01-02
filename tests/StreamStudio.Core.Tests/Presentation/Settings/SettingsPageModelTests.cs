@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamStudio.Core.Branding;
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Engine.Import;
 using StreamStudio.Core.Engine.Import.Reimport;
@@ -36,16 +37,18 @@ public sealed class SettingsPageModelTests
         rig.ObsStub.Raise("StatusChanged");
         rig.EngineStub.Raise("StatusChanged");
         Assert.Equal(6, raised);
+        rig.Studio.Update(StudioAreas.All, state => state.Brand = new BrandForgeKit { SourceId = "test", Name = "Test" });
+        Assert.Equal(7, raised);
 
         rig.ObsProcessStub.Set("Status", ObsProcessStatus.Unknown with { State = ObsProcessState.Running });
         rig.ObsProcessStub.Raise("StatusChanged");
         Assert.True(rig.Model.State.ObsOpen);
-        Assert.Equal(7, raised);
+        Assert.Equal(8, raised);
 
         rig.Model.Dispose();
         rig.Settings.RaiseChanged();
         rig.ObsProcessStub.Raise("StatusChanged");
-        Assert.Equal(7, raised);
+        Assert.Equal(8, raised);
         Assert.True(rig.WatchDisposed);
     }
 
@@ -349,6 +352,22 @@ public sealed class SettingsPageModelTests
     }
 
     [Fact]
+    public async Task ImportsABrandForgeKitIntoTheStudioAndUpdatesThePage()
+    {
+        using var rig = new Rig();
+        Directory.CreateDirectory(rig.Paths.RoamingRoot);
+        var path = Path.Combine(rig.Paths.RoamingRoot, "brand-kit.json");
+        await File.WriteAllTextAsync(path, BrandForgeKitJson);
+
+        await rig.Model.ImportBrandForgeKitAsync(path);
+
+        var brand = Assert.IsType<BrandForgeKit>(rig.Studio.Current.Brand);
+        Assert.Equal("Test kit", brand.Name);
+        Assert.Equal("#190C07", Assert.Single(rig.Studio.Current.Screens, screen => screen.Kind == ScreenKind.StartingSoon).Background.Color1);
+        Assert.Contains("Test kit", rig.Model.State.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Every_sentence_in_SettingsPageWords_is_plain_words()
     {
         string[] banned = ["error", "exception", "http", "oauth", "token", "scope", "401", "null", "json"];
@@ -383,7 +402,7 @@ public sealed class SettingsPageModelTests
             var obsProcess = StubInterface.Create<IObsProcess>();
             ObsProcessStub = StubInterface.Of(obsProcess).Set("Status", ObsProcessStatus.Unknown).On("Watch", _ => new Watch(this));
             Paths = new AppPaths(Path.Combine(_root, "roaming"), Path.Combine(_root, "local"));
-            var studio = StubInterface.Create<IStudioService>();
+            Studio = new InMemoryStudio(StudioState.CreateDefault(), StudioService.Normalize);
             var import = StubInterface.Create<IObsImport>();
             var bring = StubInterface.Create<ISceneImportBringOver>();
             var overlay = StubInterface.Create<IOverlayInfo>();
@@ -392,7 +411,7 @@ public sealed class SettingsPageModelTests
             var crashes = StubInterface.Create<ICrashReportWriter>();
             StubInterface.Of(crashes).On("List", _ => (IReadOnlyList<CrashReportInfo>)[]).On("DeleteAll", _ => 0);
             Model = new SettingsPageModel(
-                Settings, activity, Secrets, studio, tools, relay, obs, engine, import, bring, obsProcess, Paths, overlay, logs, crashes,
+                Settings, activity, Secrets, Studio, tools, relay, obs, engine, import, bring, obsProcess, Paths, overlay, logs, crashes,
                 new SecretMasker(null), NullLogger<SettingsPageModel>.Instance);
         }
 
@@ -403,6 +422,7 @@ public sealed class SettingsPageModelTests
 
         public bool WatchDisposed { get; private set; }
         public InMemorySettings Settings { get; }
+        public InMemoryStudio Studio { get; }
         public TestSecrets Secrets { get; }
         public StubInterface ToolsStub { get; }
         public AppPaths Paths { get; }
@@ -418,4 +438,32 @@ public sealed class SettingsPageModelTests
             public void Dispose() => rig.WatchDisposed = true;
         }
     }
+
+    private const string BrandForgeKitJson = """
+        {
+          "version": 1,
+          "id": "test-kit",
+          "name": "Test kit",
+          "base": "#914529",
+          "harmony": "triadic",
+          "swatches": [
+            { "hex": "#914529", "locked": false },
+            { "hex": "#299145", "locked": false },
+            { "hex": "#294591", "locked": false }
+          ],
+          "colors": { "light": {}, "dark": {} },
+          "typography": {
+            "heading": "Manrope",
+            "body": "DM Sans",
+            "base": 16,
+            "ratio": 1.2,
+            "bodyLeading": 1.5,
+            "headingLeading": 1.15
+          },
+          "spacing": { "small": 8, "medium": 16, "large": 24 },
+          "radius": { "control": 8, "panel": 16 },
+          "shadow": { "offset": 4, "blur": 16, "opacity": 0.15 },
+          "guidance": { "use": "", "avoid": "" }
+        }
+        """;
 }

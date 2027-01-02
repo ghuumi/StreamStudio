@@ -14,6 +14,7 @@ using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
+using StreamStudio.Core.Studio;
 using Forms = System.Windows.Forms;
 
 namespace StreamStudio.App;
@@ -25,6 +26,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
 
 
     private readonly AppPaths _paths;
+    private readonly IStudioService _studio;
     private readonly ISettingsService _settings;
     private readonly IRelayEngine _relay;
     private readonly IStudioActivityGate _activity;
@@ -41,6 +43,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
     private bool _quitting;
     private readonly NewsCaptureProtection _newsCaptureProtection;
     private ThemePreference _currentTheme;
+    private string _brandKey = "";
 
     public bool IsForeground => IsActive;
 
@@ -73,6 +76,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
     internal MainWindow(
         IServiceProvider services,
         AppPaths paths,
+        IStudioService studio,
         ISettingsService settings,
         IRelayEngine relay,
         IStudioActivityGate activity,
@@ -86,6 +90,7 @@ public sealed partial class MainWindow : Window, IMainWindowController
         TrayIconService? tray = null)
     {
         _paths = paths;
+        _studio = studio;
         _settings = settings;
         _relay = relay;
         _activity = activity;
@@ -111,10 +116,15 @@ public sealed partial class MainWindow : Window, IMainWindowController
         _guard = new BlazorPageGuard(BlazorView, services, Dispatcher, _logger);
         SourceInitialized += OnSourceInitialized;
         Closing += OnClosing;
-        Closed += (_, _) => _previewBridge?.Dispose();
+        Closed += (_, _) =>
+        {
+            _previewBridge?.Dispose();
+            _studio.Changed -= OnStudioChanged;
+        };
         StateChanged += (_, _) => UpdateVisibility();
         IsVisibleChanged += (_, _) => UpdateVisibility();
         _settings.Changed += OnSettingsChanged;
+        _studio.Changed += OnStudioChanged;
         UpdateVisibility();
     }
 
@@ -141,7 +151,10 @@ public sealed partial class MainWindow : Window, IMainWindowController
     {
         _currentTheme = theme;
         var dark = ResolveDark(theme);
-        Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(dark ? "#111018" : "#F7F4FF"));
+        var brand = _studio.Current.Brand;
+        _brandKey = BrandKey(brand);
+        var background = dark ? brand?.Dark.Surface ?? "#111018" : brand?.Light.Surface ?? "#F7F4FF";
+        Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(background));
         if (PresentationSource.FromVisual(this) is HwndSource source) SetDarkTitleBar(source.Handle, dark);
         if (BlazorView.WebView?.CoreWebView2 is { } core)
             core.Profile.PreferredColorScheme = dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
@@ -168,6 +181,15 @@ public sealed partial class MainWindow : Window, IMainWindowController
         if (nextTheme == _currentTheme || Dispatcher.HasShutdownStarted) return;
         _ = Dispatcher.BeginInvoke(() => ApplyTheme(nextTheme));
     }
+
+    private void OnStudioChanged(object? sender, StudioChangedEventArgs e)
+    {
+        if (string.Equals(BrandKey(_studio.Current.Brand), _brandKey, StringComparison.Ordinal) || Dispatcher.HasShutdownStarted) return;
+        _ = Dispatcher.BeginInvoke(() => ApplyTheme(_currentTheme));
+    }
+
+    private static string BrandKey(StreamStudio.Core.Branding.BrandForgeKit? brand) =>
+        brand is null ? "" : brand.SourceId + "\n" + brand.Light.Surface + "\n" + brand.Dark.Surface;
 
     private void RestorePlacement()
     {
