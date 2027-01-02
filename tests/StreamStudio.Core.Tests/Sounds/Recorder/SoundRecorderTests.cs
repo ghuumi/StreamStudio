@@ -187,6 +187,34 @@ public sealed class SoundRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_is_refused_while_a_recording_is_open()
+    {
+        var (recording, session) = Open();
+
+        Assert.False(_recorder.TryHoldForUpdate());
+        Assert.True(_recorder.IsOpen);
+
+        session.Cancel();
+        Assert.Null(await recording);
+        Assert.True(_recorder.TryHoldForUpdate());
+    }
+
+    [Fact]
+    public async Task Update_hold_prevents_new_recordings_and_can_be_released()
+    {
+        Assert.True(_recorder.TryHoldForUpdate());
+        Assert.False(_recorder.TryHoldForUpdate());
+        Assert.Null(await _recorder.RecordAsync());
+        Assert.Equal(0, _host.Opens);
+
+        _recorder.ReleaseUpdateHold();
+        var (recording, session) = Open();
+        Assert.True(_recorder.IsOpen);
+        session.Cancel();
+        Assert.Null(await recording);
+    }
+
+    [Fact]
     public async Task Her_choices_are_remembered_and_used_next_time()
     {
         var (first, session) = Open();

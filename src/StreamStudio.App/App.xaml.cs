@@ -9,6 +9,7 @@ using StreamStudio.App.Shell;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 
@@ -219,6 +220,16 @@ public sealed partial class App : Application
         var updateScheduled = false;
         if (scheduleUpdate is not null && !_signingOut)
         {
+            var recorder = _host?.Services.GetService<SoundRecorder>();
+            if (recorder is not null && !recorder.TryHoldForUpdate())
+            {
+                _exitWatchdog.Disarm();
+                _quitting = false;
+                _quit = null;
+                MessageBox.Show("Save or discard your sound recording before restarting to update.", "Sound recorder is open", MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
+
             try
             {
                 scheduleUpdate();
@@ -226,6 +237,7 @@ public sealed partial class App : Application
             }
             catch
             {
+                recorder?.ReleaseUpdateHold();
                 _exitWatchdog.Disarm();
                 _quitting = false;
                 _quit = null;

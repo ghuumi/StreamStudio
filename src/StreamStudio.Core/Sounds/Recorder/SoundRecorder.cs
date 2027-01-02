@@ -78,6 +78,7 @@ public sealed class SoundRecorder : ISoundRecorder
     private readonly Lock _gate = new();
     private RecorderSession? _session;
     private bool _stopped;
+    private bool _updateHeld;
 
     public SoundRecorder(
         IAudioInputFactory factory,
@@ -135,7 +136,7 @@ public sealed class SoundRecorder : ISoundRecorder
         RecorderSession? session = null;
         lock (_gate)
         {
-            if (_stopped)
+            if (_stopped || _updateHeld)
             {
                 return null;
             }
@@ -210,6 +211,23 @@ public sealed class SoundRecorder : ISoundRecorder
         }
 
         return sound;
+    }
+
+    /// <summary>Prevents a new recording while an update is being scheduled, unless one is already open.</summary>
+    public bool TryHoldForUpdate()
+    {
+        lock (_gate)
+        {
+            if (_stopped || _updateHeld || _session is not null) return false;
+            _updateHeld = true;
+            return true;
+        }
+    }
+
+    /// <summary>Allows recording again when scheduling the update failed.</summary>
+    public void ReleaseUpdateHold()
+    {
+        lock (_gate) _updateHeld = false;
     }
 
     public void CloseForQuit()
