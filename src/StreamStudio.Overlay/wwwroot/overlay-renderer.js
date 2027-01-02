@@ -281,6 +281,11 @@
       values['--ss-brand-accent'] = validHex(dark.accent) ? dark.accent : null;
       values['--ss-brand-on-accent'] = validHex(dark.onAccent) ? dark.onAccent : null;
       values['--ss-brand-secondary'] = validHex(brand.secondary) ? brand.secondary : null;
+      values['--ss-brand-surface-82'] = rgba(dark.surface, .82);
+      values['--ss-brand-accent-40'] = rgba(dark.accent, .40);
+      values['--ss-brand-accent-70'] = rgba(dark.accent, .70);
+      values['--ss-brand-accent-94'] = rgba(dark.accent, .94);
+      values['--ss-brand-secondary-94'] = rgba(brand.secondary, .94);
       values['--ss-brand-heading-font'] = brandFont(typography.heading);
       values['--ss-brand-body-font'] = brandFont(typography.body);
       var panel = Number(radius.panel);
@@ -294,7 +299,8 @@
     [
       '--ss-brand-surface', '--ss-brand-ink', '--ss-brand-accent', '--ss-brand-on-accent',
       '--ss-brand-secondary', '--ss-brand-heading-font', '--ss-brand-body-font',
-      '--ss-brand-radius', '--ss-brand-shadow'
+      '--ss-brand-radius', '--ss-brand-shadow', '--ss-brand-surface-82',
+      '--ss-brand-accent-40', '--ss-brand-accent-70', '--ss-brand-accent-94', '--ss-brand-secondary-94'
     ].forEach(function (name) {
       var value = values[name];
       if (value) ctx.root.style.setProperty(name, value);
@@ -314,6 +320,12 @@
       'IBM Plex Mono': 'monospace'
     };
     return Object.prototype.hasOwnProperty.call(fonts, name) ? '"' + name + '", ' + fonts[name] : null;
+  }
+
+  function rgba(value, alpha) {
+    if (!validHex(value)) return null;
+    return 'rgba(' + parseInt(value.slice(1, 3), 16) + ',' + parseInt(value.slice(3, 5), 16) + ','
+      + parseInt(value.slice(5, 7), 16) + ',' + alpha + ')';
   }
 
   // Which scene the stage is being drawn for. The stream follows the live scene, so the live scene going on air again
