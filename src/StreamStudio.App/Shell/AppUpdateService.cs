@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using StreamStudio.Core.Common;
+using Velopack;
 
 namespace StreamStudio.App.Shell;
 
@@ -21,6 +22,17 @@ internal sealed class AppUpdateService : IAppUpdateService
             new AppUpdateState(AppUpdatePhase.Idle),
             this,
             listenerFailed: ex => logger.LogWarning(ex, "An app update listener could not draw the change."));
+        try
+        {
+            if ((_downloaded = client.PendingPackage) is { } pending)
+            {
+                SetReady(pending);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not read the downloaded Stream Studio update.");
+        }
     }
 
     public AppUpdateState State => _state.Current;
@@ -31,12 +43,26 @@ internal sealed class AppUpdateService : IAppUpdateService
         remove => _state.Changed -= value;
     }
 
-    public async Task CheckNowAsync(CancellationToken cancellationToken = default)
+    public Task CheckNowAsync(CancellationToken cancellationToken = default) =>
+        CheckAsync(isEligible: null, cancellationToken);
+
+    public Task CheckAutomaticallyAsync(Func<bool> isEligible, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(isEligible);
+        return CheckAsync(isEligible, cancellationToken);
+    }
+
+    private async Task CheckAsync(Func<bool>? isEligible, CancellationToken cancellationToken)
     {
         await _operation.WaitAsync(cancellationToken);
         try
         {
             if (State.Phase == AppUpdatePhase.Restarting)
+            {
+                return;
+            }
+
+            if (isEligible is not null && !isEligible())
             {
                 return;
             }
@@ -47,21 +73,50 @@ internal sealed class AppUpdateService : IAppUpdateService
                 return;
             }
 
-            if ((_downloaded ??= _client.PendingPackage) is { } pending)
+            var fallback = _downloaded ??= _client.PendingPackage;
+
+            SetState(AppUpdatePhase.Checking);
+            if (isEligible is not null && !isEligible())
             {
-                SetReady(pending);
+                RestoreFallback(fallback);
                 return;
             }
 
-            SetState(AppUpdatePhase.Checking);
             var package = await _client.CheckForUpdatesAsync(cancellationToken);
+
+            if (isEligible is not null && !isEligible())
+            {
+                RestoreFallback(fallback);
+                return;
+            }
+
             if (package is null)
             {
-                SetState(AppUpdatePhase.UpToDate);
+                if (fallback is null)
+                {
+                    SetState(AppUpdatePhase.UpToDate);
+                }
+                else
+                {
+                    SetReady(fallback);
+                }
+
+                return;
+            }
+
+            if (fallback is not null && !IsNewerVersion(package.Version, fallback.Version))
+            {
+                SetReady(fallback);
                 return;
             }
 
             SetState(AppUpdatePhase.Downloading, package.Version);
+            if (isEligible is not null && !isEligible())
+            {
+                RestoreFallback(fallback);
+                return;
+            }
+
             await _client.DownloadUpdatesAsync(
                 package,
                 progress => SetState(AppUpdatePhase.Downloading, package.Version, Math.Clamp(progress, 0, 100)),
@@ -71,15 +126,20 @@ internal sealed class AppUpdateService : IAppUpdateService
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            _downloaded = null;
-            SetState(AppUpdatePhase.Idle);
+            RestoreFallback(_downloaded);
             throw;
         }
         catch (Exception ex)
         {
-            _downloaded = null;
             _logger.LogWarning(ex, "Could not check or download the latest Stream Studio release.");
-            SetState(AppUpdatePhase.Failed);
+            if (_downloaded is { } fallback)
+            {
+                RestoreFallback(fallback);
+            }
+            else
+            {
+                SetState(AppUpdatePhase.Failed);
+            }
         }
         finally
         {
@@ -105,8 +165,15 @@ internal sealed class AppUpdateService : IAppUpdateService
             }
 
             SetState(AppUpdatePhase.Restarting, package.Version);
-            _client.ScheduleUpdateAndRestart(package);
-            _shell.RequestUpdateRestart();
+            var approved = await _shell.RequestUpdateRestartAsync(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _client.ScheduleUpdateAndRestart(package);
+            });
+            if (!approved)
+            {
+                SetReady(package);
+            }
         }
         catch (Exception ex)
         {
@@ -120,6 +187,24 @@ internal sealed class AppUpdateService : IAppUpdateService
     }
 
     private void SetReady(AppUpdatePackage package) => SetState(AppUpdatePhase.Ready, package.Version, 100);
+
+    private void RestoreFallback(AppUpdatePackage? fallback)
+    {
+        _downloaded = fallback;
+        if (fallback is null)
+        {
+            SetState(AppUpdatePhase.Idle);
+        }
+        else
+        {
+            SetReady(fallback);
+        }
+    }
+
+    private static bool IsNewerVersion(string candidate, string current) =>
+        SemanticVersion.TryParse(candidate, out var candidateVersion)
+        && SemanticVersion.TryParse(current, out var currentVersion)
+        && candidateVersion > currentVersion;
 
     private void SetState(AppUpdatePhase phase, string? version = null, int progress = 0) =>
         _state.Update(_ => new AppUpdateState(phase, version, progress));

@@ -20,6 +20,7 @@ public static partial class Program
         var paths = AppPaths.FromEnvironment();
         var testLocator = SingleInstanceSignals.IsTestCopy ? TestCopyLocator(paths) : null;
         var velopack = VelopackApp.Build()
+            .SetAutoApplyOnStartup(false)
             .OnAfterInstallFastCallback(_ => { ToolDataMigration.MigrateAfterInstall(paths); })
             // Before an update replaces the app, the open copy quits cleanly, so nothing it started still holds files.
             .OnBeforeUpdateFastCallback(_ => SingleInstanceHandoff.AskRunningCopyToQuit(uninstall: false, SingleInstanceHandoff.DefaultWait))

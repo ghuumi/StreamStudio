@@ -15,7 +15,7 @@ internal sealed class VelopackUpdateClient : IAppUpdateClient
 
     internal static string RepositoryUrl => ReadRepositoryUrl();
 
-    public bool IsInstalled => !SingleInstanceSignals.IsTestCopy && Manager.IsInstalled;
+    public bool IsInstalled => !SingleInstanceSignals.IsTestCopy && Manager.IsInstalled && !Manager.IsPortable;
 
     public AppUpdatePackage? PendingPackage =>
         IsInstalled && Manager.UpdatePendingRestart is { } target

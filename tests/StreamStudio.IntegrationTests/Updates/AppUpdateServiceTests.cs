@@ -46,6 +46,47 @@ public sealed class AppUpdateServiceTests
     }
 
     [Fact]
+    public async Task Refusing_shutdown_keeps_the_download_ready_without_scheduling()
+    {
+        var package = new TestPackage("2.0.0");
+        var client = new FakeUpdateClient { Pending = package };
+        var shell = new FakeShell { ApproveUpdate = false };
+        var service = Service(client, shell);
+
+        await service.RestartAndUpdateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(AppUpdatePhase.Ready, service.State.Phase);
+        Assert.Equal("2.0.0", service.State.Version);
+        Assert.Null(client.Scheduled);
+        Assert.Equal(0, shell.UpdateRestarts);
+
+        shell.ApproveUpdate = true;
+        await service.RestartAndUpdateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Same(package, client.Scheduled);
+        Assert.Equal(1, shell.UpdateRestarts);
+    }
+
+    [Fact]
+    public async Task The_updater_is_not_scheduled_until_the_shell_approves_shutdown()
+    {
+        var client = new FakeUpdateClient { Pending = new TestPackage("2.0.0") };
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shell = new FakeShell { Approval = approval.Task };
+        var service = Service(client, shell);
+
+        var restart = service.RestartAndUpdateAsync(TestContext.Current.CancellationToken);
+        Assert.Null(client.Scheduled);
+        Assert.Equal(AppUpdatePhase.Restarting, service.State.Phase);
+
+        approval.SetResult(true);
+        await restart;
+
+        Assert.NotNull(client.Scheduled);
+        Assert.Equal(1, shell.UpdateRestarts);
+    }
+
+    [Fact]
     public async Task No_new_release_leaves_the_app_up_to_date()
     {
         var client = new FakeUpdateClient();
@@ -88,7 +129,7 @@ public sealed class AppUpdateServiceTests
         Assert.Equal(AppUpdatePhase.Restarting, service.State.Phase);
         Assert.Same(package, client.Scheduled);
         Assert.Equal(1, shell.UpdateRestarts);
-        Assert.Equal(0, client.Checks);
+        Assert.Equal(1, client.Checks);
         Assert.Null(client.Downloaded);
     }
 
@@ -155,6 +196,8 @@ public sealed class AppUpdateServiceTests
     private sealed class FakeShell : IShellService
     {
         public int UpdateRestarts { get; private set; }
+        public bool ApproveUpdate { get; set; } = true;
+        public Task<bool>? Approval { get; set; }
 
         public void ShowMainWindow() { }
         public void NavigateTo(string route) { }
@@ -162,6 +205,12 @@ public sealed class AppUpdateServiceTests
         public void OpenFolder(string path) { }
         public void RequestQuit() { }
         public void RequestRestart() { }
-        public void RequestUpdateRestart() => UpdateRestarts++;
+        public async Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate)
+        {
+            if (!(Approval is { } approval ? await approval : ApproveUpdate)) return false;
+            scheduleUpdate();
+            UpdateRestarts++;
+            return true;
+        }
     }
 }

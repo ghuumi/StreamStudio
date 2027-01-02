@@ -25,6 +25,8 @@ public interface IAppUpdateService : INotifyChanged
 
     Task CheckNowAsync(CancellationToken cancellationToken = default);
 
+    Task CheckAutomaticallyAsync(Func<bool> isEligible, CancellationToken cancellationToken = default);
+
     Task RestartAndUpdateAsync(CancellationToken cancellationToken = default);
 }
 

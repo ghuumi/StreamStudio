@@ -164,4 +164,5 @@
 
 | File | How to read it |
 |---|---|
+| [AppUpdateCheckTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateCheckTests.cs) | Declares AppUpdateCheckTests. Methods to explore: Automatic\_check\_does\_not\_contact\_the\_feed\_when\_ineligible, Automatic\_check\_rechecks\_eligibility\_before\_downloading, A\_pending\_download\_is\_offered\_without\_an\_automatic\_feed\_check. |
 | [AppUpdateServiceTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateServiceTests.cs) | Declares AppUpdateServiceTests. Methods to explore: The\_packaged\_repository\_supplies\_the\_release\_feed, An\_installed\_copy\_downloads\_the\_latest\_release, A\_portable\_or\_development\_copy\_does\_not\_contact\_the\_release\_feed. |

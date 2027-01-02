@@ -107,10 +107,17 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
         RequestQuit();
     }
 
-    public void RequestUpdateRestart()
+    public Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate)
     {
-        if (Application.Current is App app) _ = app.ShutdownGracefullyAsync(QuitReason.Update);
-        else Application.Current.Shutdown();
+        var application = Application.Current;
+        if (!application.Dispatcher.CheckAccess())
+        {
+            return application.Dispatcher.InvokeAsync(() => RequestUpdateRestartAsync(scheduleUpdate)).Task.Unwrap();
+        }
+
+        return application.MainWindow is IMainWindowController controller
+            ? controller.RequestUpdateRestartAsync(scheduleUpdate)
+            : Task.FromResult(false);
     }
 }
 

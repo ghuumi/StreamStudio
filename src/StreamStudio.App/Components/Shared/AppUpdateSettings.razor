@@ -15,15 +15,12 @@
         <FluentProgress Min="0" Max="100" Value="@Updates.State.Progress" />
     }
     <div class="ss-row">
+        <FluentButton Appearance="Appearance.Outline"
+                      Disabled="@(Updates.State.IsBusy || Updates.State.Phase == AppUpdatePhase.Unavailable)"
+                      OnClick="CheckAsync">Check now</FluentButton>
         @if (Updates.State.Phase == AppUpdatePhase.Ready)
         {
             <FluentButton Appearance="Appearance.Accent" OnClick="RestartAsync">Restart and update</FluentButton>
-        }
-        else
-        {
-            <FluentButton Appearance="Appearance.Outline"
-                          Disabled="@(Updates.State.IsBusy || Updates.State.Phase == AppUpdatePhase.Unavailable)"
-                          OnClick="CheckAsync">Check now</FluentButton>
         }
     </div>
 </div>
@@ -52,13 +49,10 @@
 
     private Task RestartAsync() => Updates.RestartAndUpdateAsync();
 
-    private async Task SetAutomaticAsync(ChangeEventArgs args)
+    private Task SetAutomaticAsync(ChangeEventArgs args)
     {
         var enabled = SettingsPageModel.ToBool(args.Value);
         Settings.Update(s => s.AutomaticUpdates = enabled, HistoryWords.ChangedSetting);
-        if (enabled)
-        {
-            await Updates.CheckNowAsync();
-        }
+        return Task.CompletedTask;
     }
 }

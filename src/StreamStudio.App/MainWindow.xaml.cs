@@ -259,28 +259,32 @@ public sealed partial class MainWindow : Window, IMainWindowController
     private void BeginQuit() => _ = QuitWithGuardAsync();
 
     /// <summary>The tray's Quit: while live it asks first, like it always has.</summary>
-    private async Task QuitWithGuardAsync()
+    private async Task<bool> QuitWithGuardAsync(QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
     {
-        if (_quitting) return;
-        var live = _relay.Status.Phase == RelayPhase.Live;
+        if (_quitting) return false;
+        var live = _relay.Status.Phase == RelayPhase.Live
+            || (reason == QuitReason.Update && _obs?.Status.Streaming == true);
         if (live)
         {
             var result = MessageBox.Show(TrayIconService.LivePlatformTextForQuit(_relay.Status), "End stream and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-            if (result != MessageBoxResult.OK) return;
+            if (result != MessageBoxResult.OK) return false;
         }
 
-        await QuitAsync(endStream: live);
+        return await QuitAsync(endStream: live, reason, scheduleUpdate);
     }
 
-    private Task QuitAsync(bool endStream)
+    public Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate) =>
+        QuitWithGuardAsync(QuitReason.Update, scheduleUpdate);
+
+    private Task<bool> QuitAsync(bool endStream, QuitReason reason = QuitReason.User, Action? scheduleUpdate = null)
     {
         var recording = _recording?.Status.Phase;
         if (recording is StreamRecordingPhase.Starting or StreamRecordingPhase.Recording or StreamRecordingPhase.Finishing)
         {
             var answer = MessageBox.Show("Your recording will stop and be saved when Stream Studio closes.", "Stop recording and quit?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-            if (answer != MessageBoxResult.OK) return Task.CompletedTask;
+            if (answer != MessageBoxResult.OK) return Task.FromResult(false);
         }
-        return ((App)Application.Current).ShutdownGracefullyAsync(QuitReason.User, endStream ? StopStreamBeforeQuitAsync : null);
+        return ((App)Application.Current).ShutdownGracefullyAsync(reason, endStream ? StopStreamBeforeQuitAsync : null, scheduleUpdate);
     }
 
     private async Task StopStreamBeforeQuitAsync()

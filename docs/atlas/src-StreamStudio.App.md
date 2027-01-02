@@ -327,7 +327,7 @@
 | File | How to read it |
 |---|---|
 | [AppUpdateContracts.cs](../../src/StreamStudio.App/Shell/AppUpdateContracts.cs) | Declares AppUpdatePhase, AppUpdateState, IAppUpdateService, AppUpdatePackage, IAppUpdateClient. |
-| [AppUpdateService.cs](../../src/StreamStudio.App/Shell/AppUpdateService.cs) | Declares AppUpdateService. Methods to explore: CheckNowAsync, RestartAndUpdateAsync, SetReady. |
+| [AppUpdateService.cs](../../src/StreamStudio.App/Shell/AppUpdateService.cs) | Declares AppUpdateService. Methods to explore: CheckNowAsync, CheckAutomaticallyAsync, CheckAsync. |
 | [AppUpdateWorker.cs](../../src/StreamStudio.App/Shell/AppUpdateWorker.cs) | Declares AppUpdateWorker. Methods to explore: ExecuteAsync. |
 | [BlazorPageGuard.cs](../../src/StreamStudio.App/Shell/BlazorPageGuard.cs) | What every window that shows the app's pages (the main window and the Magic Mirror) does to keep a page inside it: the page is sent a sandbox that leaves out new windows, an address leaves only through the link policy, and the control's own new-window handler is taken off. Declares BlazorPageGuard, PageProcessFailedException. |
 | [CameraFrameBuffer.cs](../../src/StreamStudio.App/Shell/CameraFrameBuffer.cs) | The memory the engine draws the camera window's picture into (laid out like the main preview's, see PreviewBufferLayout), and the event it sets after each frame. Declares CameraFrameBuffer. |

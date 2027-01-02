@@ -1,10 +1,16 @@
 using Microsoft.Extensions.Hosting;
+using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
 
 namespace StreamStudio.App.Shell;
 
-internal sealed class AppUpdateWorker(IAppUpdateService updates, ISettingsService settings, IRelayEngine relay, TimeProvider time)
+internal sealed class AppUpdateWorker(
+    IAppUpdateService updates,
+    ISettingsService settings,
+    IRelayEngine relay,
+    IObsController obs,
+    TimeProvider time)
     : BackgroundService
 {
     internal static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(5);
@@ -16,12 +22,16 @@ internal sealed class AppUpdateWorker(IAppUpdateService updates, ISettingsServic
         await Task.Delay(StartupDelay, time, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
-            var live = relay.Status.LiveSince is not null;
-            if (settings.Current.AutomaticUpdates && !live)
+            if (settings.Current.AutomaticUpdates)
             {
-                await updates.CheckNowAsync(stoppingToken);
+                await updates.CheckAutomaticallyAsync(
+                    () => settings.Current.AutomaticUpdates
+                        && relay.Status.Phase != RelayPhase.Live
+                        && !obs.Status.Streaming,
+                    stoppingToken);
             }
 
+            var live = relay.Status.Phase == RelayPhase.Live || obs.Status.Streaming;
             await Task.Delay(live ? LiveRetryInterval : CheckInterval, time, stoppingToken);
         }
     }

@@ -47,7 +47,7 @@ public sealed partial class App : Application
     private ILogger<App>? _logger;
     private CancellationTokenSource? _watchCts;
     private WindowStallLog? _stallLog;
-    private Task? _quit;
+    private Task<bool>? _quit;
     private bool _quitting;
     private bool _signingOut;
     private bool _fatalStartup;
@@ -159,19 +159,20 @@ public sealed partial class App : Application
     public Task ShutdownGracefullyAsync() => ShutdownGracefullyAsync(QuitReason.User);
 
     /// <summary>Quits Stream Studio and closes everything it started. Asking again while it's quitting does nothing new.</summary>
-    /// <param name="beforeCleanup">Runs first, once the window has gone (ending the stream, for example).</param>
-    internal Task ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null)
+    /// <param name="beforeCleanup">Runs before cleanup (and before scheduling an update), ending the stream, for example.</param>
+    /// <param name="scheduleUpdate">Runs only after the editor and stream-stop steps allow the update quit to proceed.</param>
+    internal Task<bool> ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null, Action? scheduleUpdate = null)
     {
         if (!Dispatcher.CheckAccess())
         {
             if (Dispatcher.HasShutdownStarted)
             {
-                return Task.CompletedTask;
+                return Task.FromResult(false);
             }
 
             // The time limit counts from the request (the installer is already waiting), even if the window's thread is busy.
             _exitWatchdog.Arm(QuitPlan.For(reason).EndBy);
-            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup)).Task.Unwrap();
+            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup, scheduleUpdate)).Task.Unwrap();
         }
 
         if (reason == QuitReason.SignOut) _signingOut = true;
@@ -185,11 +186,11 @@ public sealed partial class App : Application
                     _ = editor.CloseAsync(force: true);
             }
 
-            return _quit ?? Task.CompletedTask;
+            return scheduleUpdate is not null ? Task.FromResult(false) : _quit ?? Task.FromResult(false);
         }
 
         _quitting = true;
-        _quit = QuitAsync(reason, beforeCleanup);
+        _quit = QuitAsync(reason, beforeCleanup, scheduleUpdate);
         return _quit;
     }
 
@@ -199,7 +200,7 @@ public sealed partial class App : Application
     /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, counted from when the quit was asked for
     /// (the editor's time included), Stream Studio ends itself.
     /// </summary>
-    private async Task QuitAsync(QuitReason reason, Func<Task>? beforeCleanup)
+    private async Task<bool> QuitAsync(QuitReason reason, Func<Task>? beforeCleanup, Action? scheduleUpdate)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
@@ -212,7 +213,33 @@ public sealed partial class App : Application
             _quitting = false;
             _quit = null;
             RestartRequested = false;
-            return;
+            return false;
+        }
+
+        var updateScheduled = false;
+        if (scheduleUpdate is not null && !_signingOut)
+        {
+            try
+            {
+                if (beforeCleanup is not null)
+                {
+                    await beforeCleanup();
+                    beforeCleanup = null;
+                }
+
+                if (!_signingOut)
+                {
+                    scheduleUpdate();
+                    updateScheduled = true;
+                }
+            }
+            catch
+            {
+                _exitWatchdog.Disarm();
+                _quitting = false;
+                _quit = null;
+                throw;
+            }
         }
 
         if (_signingOut)
@@ -259,6 +286,7 @@ public sealed partial class App : Application
         _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, _cleanup.QuitStepsSoFar());
         await _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
         Shutdown();
+        return scheduleUpdate is null || updateScheduled;
     }
 
     /// <summary>
