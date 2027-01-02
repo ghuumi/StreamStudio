@@ -34,7 +34,8 @@ public static class StorageRegistration
             sp.GetRequiredService<ILogger<SettingsService>>(),
             sp.GetService<IUndoHistory>(),
             () => sp.GetService<IStudioActivity>()?.Busy ?? StudioBusy.Nothing));
-        services.AddSingleton<IStudioActivity, StudioActivity>();
+        services.AddSingleton<StudioActivity>();
+        services.AddSingletonAs<StudioActivity, IStudioActivity, IStudioActivityGate>();
         services.AddSingletonAs<SettingsService, ISettingsService>();
         return services;
     }

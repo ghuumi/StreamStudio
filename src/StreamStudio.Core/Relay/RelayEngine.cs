@@ -11,6 +11,7 @@ using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay.Native;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Core.Logging;
@@ -48,6 +49,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private readonly ISecureConnectionCheck? _secureCheck;
     private readonly ITrustedRootsFile? _trustedRoots;
     private readonly StreamRecording? _recording;
+    private readonly IStudioActivityGate? _activityGate;
     private string? _apiPass;
     private string? _readerPass;
     private int _runGeneration;
@@ -72,7 +74,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private string? _lastMediaMtxLine;
     private DateTimeOffset _lastRaised = DateTimeOffset.MinValue;
 
-    public RelayEngine(ISettingsService settings, ISecretStore secrets, IToolLocator tools, ISecretRegistry secretRegistry, ISecretMasker masker, AppPaths paths, TimeProvider time,     ILogger<RelayEngine> logger, IProcessLauncher? processLauncher = null, IMediaMtxApi? mediaMtxApi = null, HelperProcesses? helpers = null, VerticalPictureLink? verticalLink = null, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null, StreamRecording? recording = null)
+    public RelayEngine(ISettingsService settings, ISecretStore secrets, IToolLocator tools, ISecretRegistry secretRegistry, ISecretMasker masker, AppPaths paths, TimeProvider time,     ILogger<RelayEngine> logger, IProcessLauncher? processLauncher = null, IMediaMtxApi? mediaMtxApi = null, HelperProcesses? helpers = null, VerticalPictureLink? verticalLink = null, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null, StreamRecording? recording = null, IStudioActivityGate? activityGate = null)
     {
         _settings = settings;
         _secrets = secrets;
@@ -89,6 +91,7 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
         _secureCheck = secureCheck;
         _trustedRoots = trustedRoots;
         _recording = recording;
+        _activityGate = activityGate;
         _cachedEncoderPreference = settings.Current.Relay.Encoder;
         _settings.Changed += OnSettingsChanged;
         _secrets.Changed += OnSecretChanged;
@@ -545,10 +548,22 @@ internal sealed partial class RelayEngine : IRelayEngine, IHostedService, IDispo
     private static string NamesKey(IReadOnlyList<string> names) => string.Join('\n', names);
     private async Task StartLiveAsync(MediaMtxConfigDocument config, IngestInfo ingest, CancellationToken cancellationToken)
     {
-        if (_recording is not null) await _recording.StartAsync(config.ReaderUrl, cancellationToken).ConfigureAwait(false);
-        _keepAwake.SetActive(true);
-        var now = _time.GetUtcNow();
-        SetStatus(new RelayStatus(RelayPhase.Live, now, ingest, BuildDestinationStatuses(), null, WarningsForIngest(ingest, _settings.Current)), force: true);
+        // A stream that arrives can't be refused, so an update sees it as a start until Live is published (the recording
+        // reads its title first). Once an update has committed, the gate says no and the stream is taken anyway: the app is closing.
+        IDisposable? start = null;
+        _activityGate?.TryBeginStart(StudioBusy.Streaming, out start);
+        try
+        {
+            if (_recording is not null) await _recording.StartAsync(config.ReaderUrl, cancellationToken).ConfigureAwait(false);
+            _keepAwake.SetActive(true);
+            var now = _time.GetUtcNow();
+            SetStatus(new RelayStatus(RelayPhase.Live, now, ingest, BuildDestinationStatuses(), null, WarningsForIngest(ingest, _settings.Current)), force: true);
+        }
+        finally
+        {
+            start?.Dispose();
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
         await BeginVerticalPictureStreamAsync(cancellationToken).ConfigureAwait(false);
         foreach (var destination in _settings.Current.Destinations)

@@ -11,6 +11,7 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tools;
@@ -35,7 +36,8 @@ public static class EngineRegistration
                 sp.GetRequiredService<ILogger<EngineSupervisor>>(),
                 sp.GetRequiredService<EngineSupervisorOptions>(),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetService<HelperProcesses>());
+                sp.GetService<HelperProcesses>(),
+                activityGate: sp.GetService<IStudioActivityGate>());
             // The relay asks the engine for TikTok's own picture through this (it can't depend on the supervisor, which depends on it).
             sp.GetService<VerticalPictureLink>()?.Attach(new EngineVerticalPicture(supervisor, sp.GetRequiredService<ILogger<EngineVerticalPicture>>()));
             return supervisor;

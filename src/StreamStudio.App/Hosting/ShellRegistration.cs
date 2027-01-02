@@ -30,6 +30,11 @@ public static class ShellRegistration
         services.AddSingleton<IClipboardService, WpfClipboardService>();
         services.AddSingleton<ShellService>();
         services.AddSingletonAs<ShellService, IShellService, IShellNavigationRegistry>();
+        services.AddSingleton<VelopackUpdateClient>();
+        services.AddSingletonAs<VelopackUpdateClient, IAppUpdateClient>();
+        services.AddSingleton<AppUpdateService>();
+        services.AddSingletonAs<AppUpdateService, IAppUpdateService>();
+        services.AddHostedService<AppUpdateWorker>();
         services.AddSingleton<WpfHotkeyService>();
         services.AddSingletonAs<WpfHotkeyService, IHotkeyService>();
         services.AddSingleton<WpfChatWindowHost>();
@@ -90,6 +95,7 @@ public static class ShellRegistration
             sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredService<IRelayEngine>(),
+            sp.GetRequiredService<IStudioActivityGate>(),
             sp.GetRequiredService<IFileDropService>(),
             sp.GetRequiredService<CloseQuestions>(),
             sp.GetRequiredService<ILogger<MainWindow>>(),

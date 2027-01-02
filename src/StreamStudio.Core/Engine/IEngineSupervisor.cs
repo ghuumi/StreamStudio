@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using StreamStudio.Core.Shell;
 using StreamStudio.Engine.Contracts.Ipc;
 using StreamStudio.Engine.Contracts.Json;
 
@@ -92,6 +93,7 @@ public sealed class EngineConnection
 {
     private readonly IEngineProcess _process;
     private int _defaultSetupClaimed;
+    private PendingStart? _resumedStart;
 
     internal EngineConnection(EngineChannel channel, IEngineProcess process, EngineStartInfo info)
     {
@@ -123,6 +125,17 @@ public sealed class EngineConnection
     /// caller then adds Stream Studio's overlay to it.
     /// </summary>
     public bool TryClaimDefaultSetup() => Info.CreatedDefaultCollection && Interlocked.Exchange(ref _defaultSetupClaimed, 1) == 0;
+
+    /// <summary>
+    /// The start of the stream the supervisor put back on air after a restart, kept pending until that stream shows up
+    /// (whoever sees it, the supervisor or the OBS connection, releases it) or has ended.
+    /// </summary>
+    internal PendingStart? ResumedStart
+    {
+        get => Volatile.Read(ref _resumedStart);
+        // A full fence: the supervisor checks for a stop right after setting this (see EngineSupervisor.ResumeStreamAsync).
+        set { Interlocked.Exchange(ref _resumedStart, value); }
+    }
 }
 
 public sealed record EngineModuleInfo(string Name, bool Loaded, string? Detail);

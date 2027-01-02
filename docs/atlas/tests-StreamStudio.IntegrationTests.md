@@ -159,3 +159,13 @@
 |---|---|
 | [ToolsIntegrationTests.cs](../../tests/StreamStudio.IntegrationTests/Tools/ToolsIntegrationTests.cs) | Declares ToolsIntegrationTests. Methods to explore: Dispose, OfficialResearchZipsImportAndVersionCheck, ResearchFfmpegCanBeUsedAsCustomFfmpeg. |
 | [VelopackToolMigrationE2ETests.cs](../../tests/StreamStudio.IntegrationTests/Tools/VelopackToolMigrationE2ETests.cs) | Declares VelopackToolMigrationE2ETests. Methods to explore: SetupUpdateMovesDownloadedToolsOutOfTheVelopackRoot, Dispose, EnsureVpkAsync. |
+
+## tests/StreamStudio.IntegrationTests/Updates
+
+| File | How to read it |
+|---|---|
+| [AppUpdateBannerTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateBannerTests.cs) | Declares AppUpdateBannerTests. Methods to explore: Status\_region\_is\_present\_before\_and\_after\_an\_update\_becomes\_ready, StatusContent, AssertButton. |
+| [AppUpdateCheckTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateCheckTests.cs) | Declares AppUpdateCheckTests. Methods to explore: Automatic\_check\_does\_not\_contact\_the\_feed\_when\_ineligible, Automatic\_check\_rechecks\_eligibility\_before\_downloading, A\_pending\_download\_is\_offered\_without\_an\_automatic\_feed\_check. |
+| [AppUpdateServiceTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateServiceTests.cs) | Declares AppUpdateServiceTests. Methods to explore: Update\_requires\_uncontrolled\_obs\_stream\_to\_stop, A\_committing\_update\_stops\_a\_stream\_that\_was\_not\_live\_during\_the\_first\_guard, A\_session\_started\_during\_editor\_approval\_is\_rechecked\_before\_scheduling. |
+| [AppUpdateWorkerTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/AppUpdateWorkerTests.cs) | Declares AppUpdateWorkerTests. Methods to explore: Starting\_a\_stream\_quietly\_cancels\_the\_automatic\_check, Stopping\_the\_host\_still\_cancels\_the\_worker\_check, Recording\_alone\_keeps\_the\_automatic\_check\_eligible. |
+| [VelopackFeedTests.cs](../../tests/StreamStudio.IntegrationTests/Updates/VelopackFeedTests.cs) | Declares VelopackFeedTests. Methods to explore: Cancelling\_a\_feed\_read\_cancels\_the\_underlying\_request, A\_feed\_failure\_is\_awaited\_and\_headers\_are\_preserved. |

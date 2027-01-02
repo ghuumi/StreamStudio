@@ -10,6 +10,7 @@ using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Studio;
 using StreamStudio.Engine.Contracts.Json;
 
@@ -30,6 +31,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private readonly ILogger<ObsController> _logger;
     private readonly ObsWebSocketOptions _options;
     private readonly IEngineSupervisor? _engine;
+    private readonly IStudioActivityGate? _activityGate;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly SemaphoreSlim _subscriptionGate = new(1, 1);
     private readonly Lock _sync = new();
@@ -39,8 +41,13 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     private ObsStatus _status = ObsStatus.Disconnected;
     private ObsCapabilities _capabilities = ObsCapabilities.None;
     private long _streamStateEvents;
+    private long _streamSettledEvents;
+    private PendingStart? _pendingStart;
 
-    public ObsController(ISettingsService settings, ISecretStore secrets, IRelayEngine relay, IOverlayInfo overlay, ILogger<ObsController> logger, ObsWebSocketOptions? options = null, IEngineSupervisor? engine = null)
+    public ObsController(
+        ISettingsService settings, ISecretStore secrets, IRelayEngine relay, IOverlayInfo overlay,
+        ILogger<ObsController> logger, ObsWebSocketOptions? options = null, IEngineSupervisor? engine = null,
+        IStudioActivityGate? activityGate = null)
     {
         _settings = settings;
         _secrets = secrets;
@@ -49,6 +56,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         _logger = logger;
         _options = options ?? new ObsWebSocketOptions();
         _engine = engine;
+        _activityGate = activityGate;
         _status = Stamp(UsesBuiltInEngine ? ObsStatus.Disconnected with { Error = StartingEngine } : ObsStatus.Disconnected);
         _overlay.Changed += OnOverlayChanged;
         _settings.Changed += OnSettingsChanged;
@@ -59,6 +67,9 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     public bool HasBackup => _secrets.Has(SecretNames.ObsBackup);
     internal ObsConnectFailureKind? LastConnectFailure { get; private set; }
     public event EventHandler? StatusChanged;
+
+    /// <summary>How long an accepted start counts as still starting when OBS says nothing more (see <see cref="PendingStart"/>).</summary>
+    internal TimeSpan PendingStartLimit { get; init; } = PendingStart.DefaultLimit;
 
     /// <summary>True when the built-in engine is chosen (and available in this build), rather than her own OBS.</summary>
     internal bool UsesBuiltInEngine => _engine is not null && _settings.Current.UsesBuiltInEngine();
@@ -165,32 +176,81 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         {
             await ReplaceClientAsync(null).ConfigureAwait(false);
             SetStatus(ObsStatus.Disconnected);
+            ReleasePendingStart();
         }
         finally { _connectGate.Release(); }
     }
 
+    /// <summary>
+    /// Keeps an accepted stream start pending while the stream isn't in <see cref="ObsStatus.Streaming"/> yet. It's released as
+    /// soon as the stream shows up or has ended (see <see cref="ReleasePendingStart"/>); if that already happened, now.
+    /// </summary>
+    private void HoldPendingStart(PendingStart hold, IObsTransport client, long? settledBefore = null)
+    {
+        PendingStart? previous;
+        bool settled;
+        lock (_sync)
+        {
+            previous = _pendingStart;
+            settled = hold.IsReleased || _status.Streaming || !ReferenceEquals(_client, client)
+                || (settledBefore is { } before && Interlocked.Read(ref _streamSettledEvents) != before);
+            _pendingStart = settled ? null : hold;
+        }
+
+        if (!ReferenceEquals(previous, hold)) previous?.Dispose();
+        if (settled) hold.Dispose();
+    }
+
+    private void ReleasePendingStart()
+    {
+        PendingStart? hold;
+        lock (_sync)
+        {
+            hold = _pendingStart;
+            _pendingStart = null;
+        }
+
+        hold?.Dispose();
+    }
+
     public async Task StartStreamingAsync(CancellationToken cancellationToken = default)
     {
-        var client = CurrentClientOrThrow();
-        var who = client.IsBuiltInEngine ? "The video engine" : "OBS";
+        IDisposable? start = null;
+        if (_activityGate is not null && !_activityGate.TryBeginStart(StudioBusy.Streaming, out start))
+            throw new InvalidOperationException("Stream Studio is closing for an update, so the stream cannot start right now.");
+        IObsTransport? accepted = null;
+        var settledBefore = Interlocked.Read(ref _streamSettledEvents);
         try
         {
-            if (client.IsBuiltInEngine && !Status.Streaming)
+            var client = CurrentClientOrThrow();
+            var who = client.IsBuiltInEngine ? "The video engine" : "OBS";
+            try
             {
-                // One click goes live: the relay normally waits ready in the background, but a stopped or failed one
-                // gets another try first, and a broken one is reported in its own words instead of a failed connection.
-                if (_relay.Status.Phase is RelayPhase.Stopped or RelayPhase.Error) await _relay.StartAsync(cancellationToken).ConfigureAwait(false);
-                if (_relay.Status is { Phase: RelayPhase.Error } broken) throw new ObsException(broken.Problem ?? "Stream Studio's relay didn't start. Try again.");
+                if (client.IsBuiltInEngine && !Status.Streaming)
+                {
+                    // One click goes live: the relay normally waits ready in the background, but a stopped or failed one
+                    // gets another try first, and a broken one is reported in its own words instead of a failed connection.
+                    if (_relay.Status.Phase is RelayPhase.Stopped or RelayPhase.Error) await _relay.StartAsync(cancellationToken).ConfigureAwait(false);
+                    if (_relay.Status is { Phase: RelayPhase.Error } broken) throw new ObsException(broken.Problem ?? "Stream Studio's relay didn't start. Try again.");
 
-                // The relay's key can change while the engine runs (a new publish key), so hand it the current one first.
-                await client.SendAsync(RelayStreamService(), cancellationToken).ConfigureAwait(false);
+                    // The relay's key can change while the engine runs (a new publish key), so hand it the current one first.
+                    await client.SendAsync(RelayStreamService(), cancellationToken).ConfigureAwait(false);
+                }
+
+                await client.SendAsync(new StartStream(), cancellationToken).ConfigureAwait(false);
+                accepted = client;
+                await RefreshAsync(cancellationToken).ConfigureAwait(false);
             }
-
-            await client.SendAsync(new StartStream(), cancellationToken).ConfigureAwait(false);
-            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+            catch (ObsRequestException ex) { throw new ObsException($"{who} couldn't start streaming: {FriendlyComment(ex.Comment, client.IsBuiltInEngine)}", ex); }
+            catch (TimeoutException ex) { throw new ObsException($"{who} didn't answer in time. Try again.", ex); }
         }
-        catch (ObsRequestException ex) { throw new ObsException($"{who} couldn't start streaming: {FriendlyComment(ex.Comment, client.IsBuiltInEngine)}", ex); }
-        catch (TimeoutException ex) { throw new ObsException($"{who} didn't answer in time. Try again.", ex); }
+        finally
+        {
+            // OBS accepted the start, but its output can still be connecting to the server, which doesn't count as streaming
+            // yet. The start stays pending until the output starts, stops or fails, or too long passes.
+            if (accepted is not null && start is not null) HoldPendingStart(new PendingStart(start, PendingStartLimit), accepted, settledBefore);
+            else start?.Dispose();
+        }
     }
 
     public async Task StopStreamingAsync(CancellationToken cancellationToken = default)
@@ -457,6 +517,8 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
             var connected = newClient;
             newClient = null;
             if (DroppedWhileConnecting(connected) || !UpdateStatusIfCurrent(connected, s => s with { State = ObsConnectionState.Connected, Error = null })) return Status;
+            // A stream the video engine was put back on air after a restart may still be connecting: keep it pending until it shows up.
+            if (connected is EngineObsTransport { Connection.ResumedStart: { } resumed }) HoldPendingStart(resumed, connected);
             try { await RefreshAsync(cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -583,6 +645,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         lock (_sync) { if (!ReferenceEquals(sender, _client)) return; _client = null; }
         // The engine supervisor restarts a stopped engine by itself; say so instead of a bare "disconnected".
         SetStatus(UsesBuiltInEngine ? ObsStatus.Disconnected with { Error = EngineWaitingMessage() } : ObsStatus.Disconnected);
+        ReleasePendingStart();
     }
 
     // The receive loop starts before the new client becomes current, so a drop in that gap is ignored by OnObsDisconnected; replay it here.
@@ -598,9 +661,13 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         if (e.EventType == "StreamStateChanged")
         {
             var streaming = JsonRead.IsTrue(e.EventData, "outputActive");
+            // Still connecting (or reconnecting) isn't an outcome yet; started, stopped or failed is.
+            var settled = streaming || JsonRead.AsString(e.EventData, "outputState") is not ("OBS_WEBSOCKET_OUTPUT_STARTING" or "OBS_WEBSOCKET_OUTPUT_RECONNECTING");
+            if (settled) Interlocked.Increment(ref _streamSettledEvents);
             UpdateStatus(s => { _streamStateEvents++; return s with { Streaming = streaming }; });
+            if (settled) ReleasePendingStart();
         }
-        else if (e.EventType == "ExitStarted") _ = Task.Run(async () => { await ReplaceClientAsync(null).ConfigureAwait(false); SetStatus(ObsStatus.Disconnected); });
+        else if (e.EventType == "ExitStarted") _ = Task.Run(async () => { await ReplaceClientAsync(null).ConfigureAwait(false); SetStatus(ObsStatus.Disconnected); ReleasePendingStart(); });
         else if (e.EventType is "CurrentProfileChanged" or "CurrentSceneCollectionChanged" or "InputCreated" or "InputRemoved" or "InputNameChanged" or "InputSettingsChanged") _ = Task.Run(SafeRefreshAsync);
 
         var handler = EventReceived;
@@ -659,9 +726,11 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
     {
         EventHandler? changed;
         bool lostConnection;
+        bool streaming;
         lock (_sync)
         {
             var next = Stamp(update(_status));
+            streaming = next.Streaming;
             if (Equals(_status, next)) return;
             lostConnection = _status.State == ObsConnectionState.Connected && next.State != ObsConnectionState.Connected;
             _status = next;
@@ -670,16 +739,20 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         }
         changed?.Invoke(this, EventArgs.Empty);
         if (lostConnection) RaiseSafely(Disconnected, nameof(Disconnected));
+        // After the status is out, so an update that reads the activity then sees the stream.
+        if (streaming) ReleasePendingStart();
     }
 
     private bool UpdateStatusIfCurrent(IObsTransport client, Func<ObsStatus, ObsStatus> update)
     {
         EventHandler? changed;
         bool lostConnection;
+        bool streaming;
         lock (_sync)
         {
             if (!ReferenceEquals(_client, client)) return false;
             var next = Stamp(update(_status));
+            streaming = next.Streaming;
             if (Equals(_status, next)) return true;
             lostConnection = _status.State == ObsConnectionState.Connected && next.State != ObsConnectionState.Connected;
             _status = next;
@@ -688,6 +761,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         }
         changed?.Invoke(this, EventArgs.Empty);
         if (lostConnection) RaiseSafely(Disconnected, nameof(Disconnected));
+        if (streaming) ReleasePendingStart();
         return true;
     }
 
@@ -761,6 +835,7 @@ internal sealed class ObsController : IObsController, IObsConnection, IAsyncDisp
         _settings.Changed -= OnSettingsChanged;
         if (_engine is not null) _engine.StatusChanged -= OnEngineStatusChanged;
         await ReplaceClientAsync(null).ConfigureAwait(false);
+        ReleasePendingStart();
         _connectGate.Dispose();
     }
 }

@@ -4,6 +4,7 @@ using StreamStudio.Core.Common;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Obs.Requests;
 using StreamStudio.Core.Relay;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 
 namespace StreamStudio.Core.Recording;
@@ -62,6 +63,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private readonly AppPaths _paths;
     private readonly ILogger<OfflineRecording> _logger;
     private readonly TimeProvider _time;
+    private readonly IStudioActivityGate? _activityGate;
     private readonly ITimer _ticker;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _statusGate = new();
@@ -71,7 +73,10 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
     private long _lastGrowth;
     private int _stalled; // 1 while a stall has been logged; ends with a log line however the recording leaves Recording
 
-    public OfflineRecording(IObsConnection connection, IObsController obs, IRelayEngine relay, AppPaths paths, ILogger<OfflineRecording> logger, IObsAudio? audio = null, TimeProvider? time = null)
+    public OfflineRecording(
+        IObsConnection connection, IObsController obs, IRelayEngine relay, AppPaths paths,
+        ILogger<OfflineRecording> logger, IObsAudio? audio = null, TimeProvider? time = null,
+        IStudioActivityGate? activityGate = null)
     {
         _connection = connection;
         _obs = obs;
@@ -80,6 +85,7 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
         _paths = paths;
         _logger = logger;
         _time = time ?? TimeProvider.System;
+        _activityGate = activityGate;
         _ticker = _time.CreateTimer(_ => _ = TickAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _connection.EventReceived += OnEvent;
         _connection.Disconnected += OnDisconnected;
@@ -91,6 +97,10 @@ internal sealed class OfflineRecording : IOfflineRecording, IDisposable
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
+        IDisposable? start = null;
+        if (_activityGate is not null && !_activityGate.TryBeginStart(StudioBusy.Recording, out start))
+            throw new InvalidOperationException("Stream Studio is closing for an update, so the recording cannot start right now.");
+        using var startLease = start;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

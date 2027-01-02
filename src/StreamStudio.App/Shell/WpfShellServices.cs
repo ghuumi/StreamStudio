@@ -106,5 +106,18 @@ internal sealed class ShellService(ILogger<ShellService> logger) : IShellService
         if (Application.Current is App app) app.RestartRequested = true;
         RequestQuit();
     }
+
+    public Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate)
+    {
+        var application = Application.Current;
+        if (!application.Dispatcher.CheckAccess())
+        {
+            return application.Dispatcher.InvokeAsync(() => RequestUpdateRestartAsync(scheduleUpdate)).Task.Unwrap();
+        }
+
+        return application.MainWindow is IMainWindowController controller
+            ? controller.RequestUpdateRestartAsync(scheduleUpdate)
+            : Task.FromResult(false);
+    }
 }
 

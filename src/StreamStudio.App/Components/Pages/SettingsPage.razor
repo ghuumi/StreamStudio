@@ -225,6 +225,7 @@ FORM: Established settings-grid extension; no new visual world or page structure
             <option value="Tray">Keep it running in the tray</option>
         </select>
         <span class="ss-muted">@Model.CloseWindowHint</span>
+        <AppUpdateSettings />
         @if (!Model.BuiltIn)
         {
             <label class="switch-line"><input id="close-obs-on-quit" type="checkbox" checked="@Model.Current.Obs.CloseObsOnQuit" @onchange="e => Model.SetBool(s => s.Obs.CloseObsOnQuit = SettingsPageModel.ToBool(e.Value))" /> Close OBS when I quit Stream Studio (only the OBS that Stream Studio opened)</label>

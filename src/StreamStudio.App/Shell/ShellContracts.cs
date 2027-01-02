@@ -33,6 +33,9 @@ public interface IShellService
 
     /// <summary>Quits like <see cref="RequestQuit"/>, then opens Stream Studio again.</summary>
     void RequestRestart();
+
+    /// <summary>Schedules the updater only after quit is approved, then closes the app. Returns false if quit is refused.</summary>
+    Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate);
 }
 
 public interface IShellNavigationRegistry
@@ -45,6 +48,7 @@ internal interface IMainWindowController
     bool IsForeground { get; }
     void ShowAndActivate();
     void RequestQuit();
+    Task<bool> RequestUpdateRestartAsync(Action scheduleUpdate);
     void ApplyTheme(StreamStudio.Core.Settings.ThemePreference theme);
 }
 

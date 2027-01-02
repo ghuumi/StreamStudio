@@ -208,6 +208,20 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void AutomaticAppUpdatesDefaultOnForOldSettingsAndCanBeSwitchedOff()
+    {
+        var paths = Paths; paths.EnsureCreated();
+        File.WriteAllText(paths.SettingsFile, """{"schemaVersion":1,"firstRunCompleted":true}""");
+
+        var service = new SettingsService(paths, NullLogger<SettingsService>.Instance);
+        Assert.True(service.Current.AutomaticUpdates);
+        Assert.True(SettingsService.IsRecorded(["automaticUpdates"]));
+
+        service.Update(s => s.AutomaticUpdates = false);
+        Assert.False(new SettingsService(paths, NullLogger<SettingsService>.Instance).Current.AutomaticUpdates);
+    }
+
+    [Fact]
     public void SnapIntoPlaceIsOnByDefaultAndRemembered()
     {
         var paths = Paths; paths.EnsureCreated();

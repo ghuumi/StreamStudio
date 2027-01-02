@@ -1,13 +1,17 @@
 #pragma warning disable CS0067
 using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamStudio.Core.Obs;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Studio;
 using StreamStudio.Core.Tests.Engine;
 using StreamStudio.Core.Tests.Storage;
+using StreamStudio.Engine.Contracts.Ipc;
 
 namespace StreamStudio.Core.Tests.Obs;
 
@@ -202,6 +206,66 @@ public sealed class ObsControllerTests
     }
 
     [Fact]
+    public async Task A_closed_activity_gate_prevents_an_in_app_stream_start()
+    {
+        await using var server = await FakeObsServer.StartAsync();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        var block = activity.BlockNewStarts();
+        block.Commit();
+        block.Dispose();
+        var controller = CreateController(server.Port, activityGate: activity);
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.StartStreamingAsync(TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(server.Requests, request => request == "StartStream");
+    }
+
+    [Fact]
+    public async Task An_accepted_stream_start_stays_pending_until_the_output_has_started()
+    {
+        await using var obs = await FakeObsServer.StartAsync(obsVersion: "32.2.2");
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        await using var harness = new EngineTestHarness();
+        harness.Launcher.Obs = obs;
+        harness.Launcher.DefaultPlan = StillConnecting;
+        await harness.StartAsync();
+        await using var controller = NewEngineController(harness, activity, TimeSpan.FromSeconds(30));
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+
+        await controller.StartStreamingAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(controller.Status.Streaming);
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+
+        Assert.True(harness.Launcher.Latest!.SendEvent("StreamStateChanged", new JsonObject { ["outputActive"] = true, ["outputState"] = "OBS_WEBSOCKET_OUTPUT_STARTED" }));
+        await harness.WaitUntilAsync(() => PendingStarts(activity) == StudioBusy.Nothing, "the started stream to stop being pending");
+        Assert.True(controller.Status.Streaming);
+    }
+
+    [Fact]
+    public async Task An_accepted_stream_start_stops_being_pending_when_nothing_more_is_heard()
+    {
+        await using var obs = await FakeObsServer.StartAsync(obsVersion: "32.2.2");
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var activity = new StudioActivity(services);
+        await using var harness = new EngineTestHarness();
+        harness.Launcher.Obs = obs;
+        harness.Launcher.DefaultPlan = StillConnecting;
+        await harness.StartAsync();
+        await using var controller = NewEngineController(harness, activity, TimeSpan.FromSeconds(1));
+        await controller.ConnectAsync(TestContext.Current.CancellationToken);
+
+        await controller.StartStreamingAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+        await harness.WaitUntilAsync(() => PendingStarts(activity) == StudioBusy.Nothing, "the start to stop being pending after the time limit");
+    }
+
+    [Fact]
     public async Task AdvancedOutputModeIsSkippedWithManualSteps()
     {
         await using var server = await FakeObsServer.StartAsync(advancedOutput: true);
@@ -239,10 +303,33 @@ public sealed class ObsControllerTests
         Assert.Contains(log.Messages, m => m.StartsWith("Warning: An OBS Disconnected listener failed.", StringComparison.Ordinal) && m.Contains("The page broke.", StringComparison.Ordinal));
     }
 
-    private static ObsController CreateController(int port, FakeSecrets? secrets = null, ObsWebSocketOptions? options = null)
+    /// <summary>An engine that accepts going live but whose output is still connecting to the server: it isn't streaming yet, and says nothing more.</summary>
+    private static readonly FakeEnginePlan StillConnecting = new()
+    {
+        Extra = (type, _) => type == "StartStream" ? (true, EngineStatus.Success, null, null) : null,
+    };
+
+    private static ObsController NewEngineController(EngineTestHarness harness, StudioActivity activity, TimeSpan pendingStartLimit) =>
+        new(harness.Settings, new TestSecrets(), harness.Relay, new TestOverlay(), NullLogger<ObsController>.Instance,
+            new ObsWebSocketOptions { RequestTimeout = TimeSpan.FromSeconds(5) }, harness.Supervisor, activity)
+        {
+            PendingStartLimit = pendingStartLimit,
+        };
+
+    private static StudioBusy PendingStarts(StudioActivity activity)
+    {
+        using var block = activity.BlockNewStarts();
+        return block.PendingStarts;
+    }
+
+    private static ObsController CreateController(
+        int port,
+        FakeSecrets? secrets = null,
+        ObsWebSocketOptions? options = null,
+        IStudioActivityGate? activityGate = null)
     {
         var settings = new InMemorySettings(new AppSettings { Obs = new ObsSettings { Host = "127.0.0.1", Port = port } });
-        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout });
+        return new ObsController(settings, secrets ?? new FakeSecrets(), new FakeRelay(), new FakeOverlay(), NullLogger<ObsController>.Instance, options ?? new ObsWebSocketOptions { ConnectTimeout = ObsTestFactory.ConnectTimeout }, activityGate: activityGate);
     }
 
     private sealed class FakeSecrets : ISecretStore { private readonly Dictionary<string, string> _values = []; public string? LoadWarning => null; public event EventHandler<string>? Changed; public string? Get(string name) => _values.GetValueOrDefault(name); public bool Has(string name) => _values.ContainsKey(name); public void Set(string name, string? value) { if (string.IsNullOrEmpty(value)) _values.Remove(name); else _values[name] = value; Changed?.Invoke(this, name); } }

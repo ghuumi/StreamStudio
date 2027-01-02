@@ -8,6 +8,7 @@ using StreamStudio.Core.Obs;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 using StreamStudio.Engine.Contracts;
@@ -46,6 +47,12 @@ public sealed record EngineSupervisorOptions
 
     /// <summary>After a crash while live, it goes live again if the engine is back within this time.</summary>
     public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long a stream it put back on air counts as still starting (so an update waits for it) when the engine doesn't
+    /// say the stream has started or stopped.
+    /// </summary>
+    public TimeSpan PendingStartLimit { get; init; } = PendingStart.DefaultLimit;
 
     /// <summary>A fresh scene collection gets desktop audio and the default microphone, like a fresh OBS.</summary>
     public bool CreateAudioDefaults { get; init; } = true;
@@ -108,6 +115,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private string? _failedMessage;
     private bool _recovering;
     private readonly ICrashReportWriter? _crashes;
+    private readonly IStudioActivityGate? _activityGate;
     private int _restarts;
     private DateTimeOffset? _resumeStreamUntil;
     private Task<bool>? _gameCaptureFiles;
@@ -122,8 +130,9 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         EngineSupervisorOptions? options = null,
         TimeProvider? timeProvider = null,
         HelperProcesses? helpers = null,
-        ICrashReportWriter? crashes = null)
-        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider, crashes)
+        ICrashReportWriter? crashes = null,
+        IStudioActivityGate? activityGate = null)
+        : this(settings, tools, relay, paths, logger, helpers is null ? null : new Win32EngineProcessLauncher(helpers), null, options, timeProvider, crashes, activityGate)
     {
         _ownsLauncher = true;
     }
@@ -138,9 +147,11 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         IEngineHostFiles? files,
         EngineSupervisorOptions? options = null,
         TimeProvider? timeProvider = null,
-        ICrashReportWriter? crashes = null)
+        ICrashReportWriter? crashes = null,
+        IStudioActivityGate? activityGate = null)
     {
         _crashes = crashes;
+        _activityGate = activityGate;
         _settings = settings;
         _tools = tools;
         _relay = relay;
@@ -585,10 +596,26 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
 
     private async Task<(bool Resumed, string? Problem)> ResumeStreamAsync(RunningEngine running)
     {
+        IDisposable? start = null;
+        if (_activityGate is not null && !_activityGate.TryBeginStart(StudioBusy.Streaming, out start))
+            return (false, "Stream Studio is closing for an update.");
         try
         {
+            var stopsBefore = running.StreamStops;
             await running.Channel.RequestAsync("StartStream", null, _options.RequestTimeout, _stopping.Token).ConfigureAwait(false);
             _logger.LogInformation("Went live again after the video engine restarted.");
+            if (start is not null)
+            {
+                // The engine accepted it, but its output may still be connecting, which isn't streaming yet. The start stays
+                // pending past the connection being published and the OBS connection reading the stream state; the
+                // connection then takes it over (see ObsController.HoldPendingStart).
+                var pending = new PendingStart(start, _options.PendingStartLimit, _time);
+                start = null;
+                running.Connection.ResumedStart = pending;
+                // A stop that came before the start was published had nothing to release.
+                if (running.StreamStops != stopsBefore) pending.Dispose();
+            }
+
             return (true, null);
         }
         catch (EngineRequestException ex)
@@ -600,6 +627,10 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         {
             _logger.LogWarning(ex, "Couldn't go live again after the video engine restarted.");
             return (false, "the video engine didn't answer.");
+        }
+        finally
+        {
+            start?.Dispose();
         }
     }
 
@@ -772,6 +803,10 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
                 "OBS_WEBSOCKET_OUTPUT_STOPPING" or "OBS_WEBSOCKET_OUTPUT_STOPPED" => false,
                 _ => data.TryGetProperty("outputActive", out var active) && active.ValueKind == JsonValueKind.True,
             };
+            if (state is "OBS_WEBSOCKET_OUTPUT_STOPPING" or "OBS_WEBSOCKET_OUTPUT_STOPPED")
+            {
+                running.NoteStreamStopped();
+            }
         }
         else if (type == EngineProtocol.NoticeEvent)
         {
@@ -791,6 +826,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     {
         _running = null;
         Volatile.Write(ref _current, null);
+        running.Connection.ResumedStart?.Dispose();
         var reason = running.Channel.Completion.IsCompletedSuccessfully ? running.Channel.Completion.Result : null;
         var code = await WaitForExitCodeAsync(running.Process, _options.ExitWait).ConfigureAwait(false);
         if (code is null && !running.Process.HasExited)
@@ -821,6 +857,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     {
         _running = null;
         Volatile.Write(ref _current, null);
+        running.Connection.ResumedStart?.Dispose();
         SetStatus(new BuiltInEngineStatus(BuiltInEngineState.Stopping, "Closing the video engine…"));
         if (running.Channel.IsOpen)
         {
@@ -976,6 +1013,7 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
     private sealed class RunningEngine(IEngineProcess process, EngineChannel channel, DateTimeOffset startedAt)
     {
         private int _streamActive;
+        private int _streamStops;
 
         public IEngineProcess Process { get; } = process;
 
@@ -989,6 +1027,17 @@ public sealed class EngineSupervisor : IEngineSupervisor, IHostedService, IAsync
         {
             get => Volatile.Read(ref _streamActive) != 0;
             set => Volatile.Write(ref _streamActive, value ? 1 : 0);
+        }
+
+        /// <summary>How many times the engine said the stream was stopping or stopped.</summary>
+        public int StreamStops => Volatile.Read(ref _streamStops);
+
+        /// <summary>The stream is stopping or stopped, so a start that was waiting for it to show up has ended.</summary>
+        public void NoteStreamStopped()
+        {
+            Interlocked.Increment(ref _streamStops);
+            // Null while the engine is still being set up: no stream has been put back on air yet.
+            Connection?.ResumedStart?.Dispose();
         }
     }
 

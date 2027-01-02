@@ -2,11 +2,15 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading.Channels;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamStudio.Core.Recording;
 using StreamStudio.Core.Relay;
 using StreamStudio.Core.Security;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Storage;
 using StreamStudio.Core.Tools;
@@ -465,11 +469,94 @@ public sealed class RelayEngineTests
         fx.Time.Advance(TimeSpan.FromSeconds(1));
         await fx.WaitForAsync(() => fx.Engine.Status.Warnings.Any(w => w.Contains("HEVC")));
     }
+
+    [Fact]
+    public async Task IncomingStream_WhileItsRecordingStarts_IsAPendingStart_UntilLiveIsShown()
+    {
+        var (fx, title) = await IngestWithRecordingTitlePendingAsync();
+        var activity = fx.Activity!;
+
+        // Nothing shows as busy yet, so only the pending start keeps an update from closing the app on this stream.
+        Assert.Equal(StudioBusy.Nothing, activity.Busy);
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+        Assert.Equal(1L, activity.StartVersion);
+
+        title.Answer("Raid night");
+        await fx.WaitForPhaseAsync(RelayPhase.Live);
+        await fx.WaitForAsync(() => PendingStarts(activity) == StudioBusy.Nothing);
+
+        Assert.Equal(StudioBusy.Streaming, activity.Busy);
+        var polls = fx.Api.Calls;
+        await fx.WaitForAsync(() => fx.Api.Calls >= polls + 2);
+        Assert.Equal(1L, activity.StartVersion);
+    }
+
+    [Fact]
+    public async Task IncomingStream_WhoseRecordingCannotStart_ReleasesItsPendingStart()
+    {
+        var (fx, title) = await IngestWithRecordingTitlePendingAsync();
+        var activity = fx.Activity!;
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+
+        title.Fail(new HttpRequestException("Twitch didn't answer."));
+        await fx.WaitForAsync(() => PendingStarts(activity) == StudioBusy.Nothing);
+
+        Assert.NotEqual(RelayPhase.Live, fx.Engine.Status.Phase);
+        Assert.Equal(StudioBusy.Nothing, activity.Busy);
+    }
+
+    [Fact]
+    public async Task IncomingStream_WhenTheRelayStopsBeforeLive_ReleasesItsPendingStart()
+    {
+        var (fx, _) = await IngestWithRecordingTitlePendingAsync();
+        var activity = fx.Activity!;
+        Assert.Equal(StudioBusy.Streaming, PendingStarts(activity));
+
+        await fx.Engine.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(StudioBusy.Nothing, PendingStarts(activity));
+        Assert.Equal(StudioBusy.Nothing, activity.Busy);
+    }
+
+    [Fact]
+    public async Task IncomingStream_AfterAnUpdateHasCommitted_StillGoesLive()
+    {
+        var title = new HeldTitle();
+        title.Answer(null);
+        var fx = RelayTestFixture.Create(recordingTitle: title, withActivity: true);
+        var activity = fx.Activity!;
+        activity.BlockNewStarts().Commit();
+        await fx.Engine.StartAsync(TestContext.Current.CancellationToken);
+
+        fx.Api.Live = RelayTestFixture.Live();
+        await fx.WaitForPhaseAsync(RelayPhase.Live);
+
+        Assert.Equal(0L, activity.StartVersion);
+        Assert.Equal(StudioBusy.Streaming, activity.Busy);
+    }
+
+    // A stream has arrived but its recording is still waiting for the stream's title, so the relay doesn't show Live yet.
+    private static async Task<(RelayTestFixture Fx, HeldTitle Title)> IngestWithRecordingTitlePendingAsync()
+    {
+        var title = new HeldTitle();
+        var fx = RelayTestFixture.Create(recordingTitle: title, withActivity: true);
+        await fx.Engine.StartAsync(TestContext.Current.CancellationToken);
+        fx.Api.Live = RelayTestFixture.Live();
+        await fx.WaitForAsync(() => title.Asked.IsCompleted);
+        return (fx, title);
+    }
+
+    // What an update checks for pending starts before it closes the app.
+    private static StudioBusy PendingStarts(StudioActivity activity)
+    {
+        using var block = activity.BlockNewStarts();
+        return block.PendingStarts;
+    }
 }
 
 internal sealed class RelayTestFixture
 {
-    private RelayTestFixture(AppSettings settings, bool toolsReady, bool attachPicture, ISecureConnectionCheck? secureCheck, ITrustedRootsFile? trustedRoots, FakeLan? lan, string? root)
+    private RelayTestFixture(AppSettings settings, bool toolsReady, bool attachPicture, ISecureConnectionCheck? secureCheck, ITrustedRootsFile? trustedRoots, FakeLan? lan, string? root, IStreamRecordingTitle? recordingTitle, bool withActivity)
     {
         Time = new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
         Settings = new InMemorySettings(settings);
@@ -484,10 +571,20 @@ internal sealed class RelayTestFixture
         if (attachPicture) link.Attach(Picture);
         Paths = AppPaths.ForRoot(root ?? NewRoot());
         Lan = lan;
+        if (recordingTitle is not null)
+            Recording = new StreamRecording(Settings, Tools, Paths, Masker, NullLogger<StreamRecording>.Instance, launcher: Launcher, title: recordingTitle, time: Time);
+        if (withActivity)
+        {
+            // The real gate looks the relay and its recording up only when asked, so the engine can be given the gate first.
+            var services = new ServiceCollection().AddSingleton<IRelayEngine>(_ => Engine!);
+            if (Recording is not null) services.AddSingleton<IStreamRecording>(Recording);
+            Activity = new StudioActivity(services.BuildServiceProvider());
+        }
+
         // The home-network seams are only replaced when a test asks for them, so other tests keep the real port check.
         Engine = lan is null
-            ? new RelayEngine(Settings, Secrets, Tools, Masker, Masker, Paths, Time, Logger, Launcher, Api, verticalLink: link, secureCheck: secureCheck, trustedRoots: trustedRoots)
-            : new RelayEngine(Settings, Secrets, Tools, Masker, Masker, Paths, Time, Logger, Launcher, Api, verticalLink: link, secureCheck: secureCheck, trustedRoots: trustedRoots)
+            ? new RelayEngine(Settings, Secrets, Tools, Masker, Masker, Paths, Time, Logger, Launcher, Api, verticalLink: link, secureCheck: secureCheck, trustedRoots: trustedRoots, recording: Recording, activityGate: Activity)
+            : new RelayEngine(Settings, Secrets, Tools, Masker, Masker, Paths, Time, Logger, Launcher, Api, verticalLink: link, secureCheck: secureCheck, trustedRoots: trustedRoots, recording: Recording, activityGate: Activity)
             {
                 ResolveName = lan.ResolveAsync,
                 LocalAddressToward = lan.LocalAddressToward,
@@ -504,6 +601,12 @@ internal sealed class RelayTestFixture
 
     /// <summary>The fake home network, when the test passed one.</summary>
     public FakeLan? Lan { get; }
+
+    /// <summary>The stream's real recording (its title comes from the test), when the test asked for one.</summary>
+    public StreamRecording? Recording { get; }
+
+    /// <summary>The real record of what is running and starting, when the test asked for it; the relay takes its starts through it.</summary>
+    public StudioActivity? Activity { get; }
     public FakeTimeProvider Time { get; }
     public InMemorySettings Settings { get; }
     public FakeSecrets Secrets { get; }
@@ -523,8 +626,8 @@ internal sealed class RelayTestFixture
     /// </summary>
     public const string DefaultTrustedRoots = @"C:\fake\roots.pem";
 
-    public static RelayTestFixture Create(AppSettings? settings = null, bool toolsReady = true, bool attachPicture = true, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null, FakeLan? lan = null, string? root = null) =>
-        new(settings ?? DefaultSettings(), toolsReady, attachPicture, secureCheck, trustedRoots ?? new FakeTrustedRoots(DefaultTrustedRoots), lan, root);
+    public static RelayTestFixture Create(AppSettings? settings = null, bool toolsReady = true, bool attachPicture = true, ISecureConnectionCheck? secureCheck = null, ITrustedRootsFile? trustedRoots = null, FakeLan? lan = null, string? root = null, IStreamRecordingTitle? recordingTitle = null, bool withActivity = false) =>
+        new(settings ?? DefaultSettings(), toolsReady, attachPicture, secureCheck, trustedRoots ?? new FakeTrustedRoots(DefaultTrustedRoots), lan, root, recordingTitle, withActivity);
 
     /// <summary>A new folder for the app's files (the relay's runtime folder is in it), named <paramref name="prefix"/> and a unique part.</summary>
     public static string NewRoot(string prefix = "ss-relay-engine-") => Path.Combine(AppContext.BaseDirectory, "test-runs", prefix + Guid.NewGuid().ToString("N"));
@@ -956,5 +1059,25 @@ internal sealed class FakeTrustedRoots(string? path) : ITrustedRootsFile
     {
         Interlocked.Increment(ref _refreshes);
         return Throw is { } exception ? throw exception : ListPath;
+    }
+}
+
+/// <summary>The stream's title, held back until the test answers (or fails) it, so the recording's start can be watched while it waits.</summary>
+internal sealed class HeldTitle : IStreamRecordingTitle
+{
+    private readonly TaskCompletionSource<string?> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the recording starts waiting for the title.</summary>
+    public Task Asked => _asked.Task;
+
+    public void Answer(string? title) => _answer.TrySetResult(title);
+
+    public void Fail(Exception error) => _answer.TrySetException(error);
+
+    public Task<string?> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        _asked.TrySetResult();
+        return _answer.Task.WaitAsync(cancellationToken);
     }
 }

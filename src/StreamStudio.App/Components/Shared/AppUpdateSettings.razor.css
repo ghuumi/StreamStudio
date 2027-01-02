@@ -1,0 +1,8 @@
+.app-update-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 14px;
+    margin-top: 4px;
+    border-top: 1px solid var(--app-border);
+}

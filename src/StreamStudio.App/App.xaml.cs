@@ -9,6 +9,7 @@ using StreamStudio.App.Shell;
 using StreamStudio.Core.Logging;
 using StreamStudio.Core.Processes;
 using StreamStudio.Core.Shell;
+using StreamStudio.Core.Sounds.Recorder;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tools;
 
@@ -47,7 +48,7 @@ public sealed partial class App : Application
     private ILogger<App>? _logger;
     private CancellationTokenSource? _watchCts;
     private WindowStallLog? _stallLog;
-    private Task? _quit;
+    private Task<bool>? _quit;
     private bool _quitting;
     private bool _signingOut;
     private bool _fatalStartup;
@@ -159,19 +160,20 @@ public sealed partial class App : Application
     public Task ShutdownGracefullyAsync() => ShutdownGracefullyAsync(QuitReason.User);
 
     /// <summary>Quits Stream Studio and closes everything it started. Asking again while it's quitting does nothing new.</summary>
-    /// <param name="beforeCleanup">Runs first, once the window has gone (ending the stream, for example).</param>
-    internal Task ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null)
+    /// <param name="beforeCleanup">Runs as the first normal-cleanup step, ending the stream, for example.</param>
+    /// <param name="commitUpdate">Rechecks activity and schedules the update after editor approval.</param>
+    internal Task<bool> ShutdownGracefullyAsync(QuitReason reason, Func<Task>? beforeCleanup = null, Func<Task<bool>>? commitUpdate = null)
     {
         if (!Dispatcher.CheckAccess())
         {
             if (Dispatcher.HasShutdownStarted)
             {
-                return Task.CompletedTask;
+                return Task.FromResult(false);
             }
 
             // The time limit counts from the request (the installer is already waiting), even if the window's thread is busy.
             _exitWatchdog.Arm(QuitPlan.For(reason).EndBy);
-            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup)).Task.Unwrap();
+            return Dispatcher.InvokeAsync(() => ShutdownGracefullyAsync(reason, beforeCleanup, commitUpdate)).Task.Unwrap();
         }
 
         if (reason == QuitReason.SignOut) _signingOut = true;
@@ -185,11 +187,11 @@ public sealed partial class App : Application
                     _ = editor.CloseAsync(force: true);
             }
 
-            return _quit ?? Task.CompletedTask;
+            return commitUpdate is not null ? Task.FromResult(false) : _quit ?? Task.FromResult(false);
         }
 
         _quitting = true;
-        _quit = QuitAsync(reason, beforeCleanup);
+        _quit = QuitAsync(reason, beforeCleanup, commitUpdate);
         return _quit;
     }
 
@@ -199,20 +201,61 @@ public sealed partial class App : Application
     /// If anything is still stuck at the plan's <see cref="QuitPlan.EndBy"/>, counted from when the quit was asked for
     /// (the editor's time included), Stream Studio ends itself.
     /// </summary>
-    private async Task QuitAsync(QuitReason reason, Func<Task>? beforeCleanup)
+    private async Task<bool> QuitAsync(QuitReason reason, Func<Task>? beforeCleanup, Func<Task<bool>>? commitUpdate)
     {
         var stopwatch = Stopwatch.StartNew();
         var plan = QuitPlan.For(reason);
         _logger?.LogInformation("Quitting ({Reason}): closing everything Stream Studio started.", reason);
         _exitWatchdog.Arm(plan.EndBy);
+        var recorder = commitUpdate is not null && !_signingOut
+            ? _host?.Services.GetService<SoundRecorder>()
+            : null;
+        if (recorder is not null && !recorder.TryHoldForUpdate())
+        {
+            _exitWatchdog.Disarm();
+            _quitting = false;
+            _quit = null;
+            MessageBox.Show("Save or discard your sound recording before restarting to update.", "Sound recorder is open", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+
         if (!await EditorAllowsQuitAsync(reason))
         {
+            recorder?.ReleaseUpdateHold();
             _exitWatchdog.Disarm();
             _logger?.LogInformation("Stream Studio stayed open because ReelForge could not close safely.");
             _quitting = false;
             _quit = null;
             RestartRequested = false;
-            return;
+            return false;
+        }
+
+        var updateScheduled = false;
+        if (commitUpdate is not null && !_signingOut)
+        {
+            try
+            {
+                updateScheduled = await commitUpdate();
+            }
+            catch
+            {
+                recorder?.ReleaseUpdateHold();
+                _exitWatchdog.Disarm();
+                _quitting = false;
+                _quit = null;
+                throw;
+            }
+
+            if (!updateScheduled)
+            {
+                recorder?.ReleaseUpdateHold();
+                _exitWatchdog.Disarm();
+                _logger?.LogInformation("Stream Studio stayed open because the update is no longer safe to start.");
+                _quitting = false;
+                _quit = null;
+                RestartRequested = false;
+                return false;
+            }
         }
 
         if (_signingOut)
@@ -259,6 +302,7 @@ public sealed partial class App : Application
         _logger?.LogInformation("Shutdown cleanup completed in {ElapsedMilliseconds} ms ({Steps}).", stopwatch.ElapsedMilliseconds, _cleanup.QuitStepsSoFar());
         await _cleanup.FlushLogsBestEffortAsync(TimeSpan.FromMilliseconds(reason == QuitReason.SignOut ? 250 : 500));
         Shutdown();
+        return commitUpdate is null || updateScheduled;
     }
 
     /// <summary>

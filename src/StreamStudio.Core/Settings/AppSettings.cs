@@ -58,6 +58,7 @@ public sealed class AppSettings
     public bool FirstRunCompleted { get; set; }
     public ThemePreference Theme { get; set; } = ThemePreference.System;
     public bool StartWithWindows { get; set; }
+    public bool AutomaticUpdates { get; set; } = true;
 
     /// <summary>What the window's X button does. <see cref="CloseWindowAction.Ask"/> until chosen: the next X asks once.</summary>
     public CloseWindowAction CloseWindow { get; set; } = CloseWindowAction.Ask;

@@ -1,5 +1,6 @@
 using StreamStudio.Core.Engine;
 using StreamStudio.Core.Settings;
+using StreamStudio.Core.Shell;
 using StreamStudio.Core.Storage;
 using StreamStudio.Core.Tests.Obs;
 using StreamStudio.Engine.Contracts;
@@ -26,7 +27,7 @@ internal sealed class EngineTestHarness : IAsyncDisposable
     private readonly List<EngineNotice> _notices = [];
     private readonly List<EngineConnection> _connections = [];
 
-    public EngineTestHarness(EngineSupervisorOptions? options = null, bool withCrashReports = false)
+    public EngineTestHarness(EngineSupervisorOptions? options = null, bool withCrashReports = false, IStudioActivityGate? activityGate = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "ss-engine-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
@@ -34,7 +35,7 @@ internal sealed class EngineTestHarness : IAsyncDisposable
         Settings.Current.VideoEngine = VideoEngineKind.BuiltIn;
         Options = options ?? DefaultOptions;
         if (withCrashReports) CrashReports = StreamStudio.Core.Logging.CrashReportWriter.CreateStandalone(Paths);
-        Supervisor = new EngineSupervisor(Settings, Tools, Relay, Paths, Logger, Launcher, Files, Options, null, CrashReports);
+        Supervisor = new EngineSupervisor(Settings, Tools, Relay, Paths, Logger, Launcher, Files, Options, null, CrashReports, activityGate);
         Supervisor.StatusChanged += (_, _) => { lock (_history) _history.Add(Supervisor.Status); };
         Supervisor.Notice += (_, notice) => { lock (_notices) _notices.Add(notice); };
         Supervisor.Connected += (_, connection) => { lock (_connections) _connections.Add(connection); };
